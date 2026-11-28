@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2937">
+<title>TOTY – Kiểm hàng trả</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<style>
+  :root { --bg:#f5f5f4; --card:#fff; --ink:#1c1917; --mute:#78716c; --line:#e7e5e4;
+          --brand:#b91c1c; --san:#1d4ed8; --cs:#a16207; --noibo:#15803d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { position:sticky; top:0; z-index:5; background:#1f2937; color:#fff; padding:12px 16px;
+           display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header small { opacity:.75; text-align:right; }
+  main { max-width:560px; margin:0 auto; padding:12px 12px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
+  input, select, textarea { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea { min-height:70px; resize:vertical; }
+  button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:11px 14px; cursor:pointer; background:#1f2937; color:#fff; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button.link { background:none; color:var(--mute); padding:6px 0; font-weight:500; text-decoration:underline; }
+  button.rec { background:#b91c1c; width:100%; padding:14px; font-size:16px; }
+  button.rec.on { background:#fff; color:#b91c1c; border:2px solid #b91c1c; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  .row > button { flex:0 0 auto; }
+  .locked { opacity:.4; pointer-events:none; }
+  .reader { width:100%; border-radius:8px; overflow:hidden; margin-top:10px; }
+  .line { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-top:8px; }
+  .line.pick { cursor:pointer; }
+  .line.pick:hover { border-color:#1f2937; }
+  .line.done { opacity:.5; }
+  .line.hl { border:2px solid #1d4ed8; background:#eff6ff; }
+  .meta { color:var(--mute); font-size:13px; }
+  .pill { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:#f5f5f4; border:1px solid var(--line); }
+  .pill.hot { background:#fee2e2; border-color:#fecaca; color:#991b1b; }
+  .route { font-weight:600; padding:8px 10px; border-radius:8px; margin-top:8px; font-size:14px; }
+  .route.brand { background:#fee2e2; color:var(--brand); }
+  .route.san { background:#dbeafe; color:var(--san); }
+  .route.cs { background:#fef3c7; color:var(--cs); }
+  .route.noibo { background:#dcfce7; color:var(--noibo); }
+  .banner { padding:10px 12px; border-radius:8px; margin-top:10px; font-size:14px; }
+  .banner.warn { background:#fef3c7; color:#78350f; }
+  .banner.info { background:#eff6ff; color:#1e3a8a; }
+  .msg { padding:10px 12px; border-radius:8px; margin-bottom:12px; }
+  .msg.err { background:#fee2e2; color:#7f1d1d; }
+  .msg.ok { background:#dcfce7; color:#14532d; }
+  pre { white-space:pre-wrap; background:#f5f5f4; border-radius:8px; padding:10px; font:13px/1.45 ui-monospace,Menlo,monospace; }
+  .ref-box { margin-top:10px; padding:8px 10px; border-radius:8px; background:#fafaf9; border:1px dashed var(--line); font-size:13px; color:#57534e; }
+  details summary { cursor:pointer; font-weight:600; }
+  .hidden { display:none !important; }
+  h2 { font-size:15px; margin:0 0 6px; }
+  .modal { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.45); display:flex; align-items:flex-end; justify-content:center; }
+  .modal .sheet { background:#fff; width:100%; max-width:560px; border-radius:14px 14px 0 0; padding:16px; }
+  #overlay { position:fixed; inset:0; z-index:60; background:#fff; display:flex; flex-direction:column;
+             align-items:center; justify-content:center; gap:14px; padding:20px; text-align:center; }
+  #overlay .big { font:700 clamp(24px,8vw,50px)/1.1 ui-monospace,Menlo,monospace; letter-spacing:1px; word-break:break-all; }
+  #overlay .sub { font-size:17px; color:#44403c; }
+  #qr { padding:10px; background:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kiểm hàng trả</h1>
+  <small id="who"></small>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <details class="card" id="settings">
+    <summary>Cài đặt</summary>
+    <label>Link API (Web app URL của Apps Script)</label>
+    <input id="api" placeholder="https://script.google.com/macros/s/.../exec">
+    <label>TOKEN (xem tab Cau_hinh)</label>
+    <input id="token">
+    <label>Tên người kiểm</label>
+    <input id="nguoi" placeholder="VD: Quý">
+    <label>Bàn / Camera số</label>
+    <input id="ban" placeholder="VD: Bàn 1 – Cam 2">
+    <div style="margin-top:10px"><button id="saveCfg">Lưu &amp; kết nối</button></div>
+  </details>
+
+  <!-- B1: quét kiện -->
+  <section class="card" id="stepScan">
+    <h2>1. Quét mã vận đơn hoàn trên kiện</h2>
+    <div class="meta">Có thể quét mã đơn hoặc mã yêu cầu hoàn. Kiện mất nhãn: quét barcode sản phẩm hoặc gõ SKU.</div>
+    <div class="row" style="margin-top:10px">
+      <input id="code" placeholder="Quét hoặc gõ mã rồi Enter" autocomplete="off">
+      <button id="btnLookup">Tra</button>
+    </div>
+    <div style="margin-top:8px"><button class="ghost" data-cam="scan" style="width:100%">📷 Bật camera quét</button></div>
+    <div id="reader-scan" class="reader hidden"></div>
+  </section>
+
+  <!-- B2: quay mở kiện & đối chiếu sản phẩm -->
+  <section class="card hidden" id="stepOrder">
+    <h2 id="orderTitle"></h2>
+    <div class="meta" id="orderHead"></div>
+
+    <div id="recOrderWrap" class="hidden" style="margin-top:12px">
+      <button class="rec" id="btnRecOrder">🎥 Bắt đầu quay &amp; hiện mã (trước khi mở kiện)</button>
+      <div class="meta" id="recOrderInfo" style="margin-top:6px"></div>
+      <button class="link" data-novideo="1">Kiện đã mở sẵn / không quay được</button>
+    </div>
+
+    <div id="verifyBox">
+      <label>Sau khi mở kiện dưới camera, quét barcode trên sản phẩm để xác nhận đúng hàng</label>
+      <div class="row">
+        <input id="verify" placeholder="Quét barcode sản phẩm" autocomplete="off">
+        <button id="btnVerify">OK</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" data-cam="verify">📷 Camera</button>
+        <button class="ghost" id="btnNoCode">Không có mã vạch / tráo hàng</button>
+      </div>
+      <div id="reader-verify" class="reader hidden"></div>
+    </div>
+    <div id="verifyMsg"></div>
+    <div id="lines"></div>
+    <div style="margin-top:10px"><button class="ghost" id="btnRestart" style="width:100%">← Quét kiện khác</button></div>
+  </section>
+
+  <!-- B3: kiểm -->
+  <section class="card hidden" id="stepCheck">
+    <h2>3. Kiểm &amp; xác nhận nguyên nhân</h2>
+    <div id="checkInfo" class="meta"></div>
+    <div id="checkHint"></div>
+
+    <div style="margin-top:12px"><button class="rec" id="btnRec">🎥 Bắt đầu quay &amp; hiện mã</button></div>
+    <div class="meta" id="recInfo" style="margin-top:6px"></div>
+    <button class="link" data-novideo="1" id="btnNoVideoCheck">Không quay được video</button>
+
+    <div id="slWrap">
+      <label>SL áp dụng cho kết quả này (phần còn lại tách thành dòng mới để kiểm tiếp)</label>
+      <input id="slAp" type="number" min="1" step="1" inputmode="numeric">
+    </div>
+
+    <label>Nguyên nhân (đã xác nhận)</label>
+    <select id="maLoi"></select>
+    <div id="routePreview"></div>
+
+    <div id="soLoWrap" class="hidden">
+      <label>Số lô / batch code (in dưới đáy hộp – brand thường hỏi)</label>
+      <input id="soLo" autocomplete="off">
+    </div>
+
+    <label>Tình trạng hàng</label>
+    <select id="tinhTrang"></select>
+
+    <label>Ghi chú kiểm (chỗ lỗi, linh kiện thiếu, hàng lạ…)</label>
+    <textarea id="ghiChu"></textarea>
+
+    <label>Tên file video (tùy chọn – chỉ điền nếu có)</label>
+    <input id="video">
+
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="btnBack">← Quay lại</button>
+      <button id="btnSubmit" style="flex:1">Xác nhận</button>
+    </div>
+  </section>
+
+  <!-- B4: kết quả -->
+  <section class="card hidden" id="stepDone">
+    <h2>4. Đã ghi nhận</h2>
+    <div id="doneInfo"></div>
+    <div id="draftWrap" class="hidden">
+      <label id="draftLabel"></label>
+      <pre id="draft"></pre>
+      <button class="ghost" id="btnCopyDraft">Copy nội dung gửi</button>
+      <div id="draftRefWrap" class="ref-box hidden">
+        <b>Bản gốc tiếng Việt (chỉ để đối chiếu, không copy khi gửi):</b>
+        <div id="draftRef" style="margin-top:4px"></div>
+      </div>
+    </div>
+    <div style="margin-top:12px" class="row">
+      <button id="btnSplitNext" class="hidden" style="flex:1"></button>
+    </div>
+    <div style="margin-top:8px"><button class="ghost" id="btnOrderAgain" style="width:100%">Về danh sách của đơn này</button></div>
+    <div style="margin-top:8px"><button id="btnNext" style="width:100%">Quét kiện tiếp theo</button></div>
+  </section>
+</main>
+
+<!-- Hộp chọn lý do không có video -->
+<div id="noVideoModal" class="modal hidden">
+  <div class="sheet">
+    <h2>Không quay được video</h2>
+    <div class="meta">Ca sẽ được ghi là "không có video" kèm lý do, và vẫn được kiểm tiếp.</div>
+    <label>Lý do</label>
+    <select id="nvReason">
+      <option>Kiện đã bị mở trước khi về kho</option>
+      <option>Camera / thiết bị quay gặp sự cố</option>
+      <option>Quên bấm quay trước khi mở kiện</option>
+      <option value="__khac">Khác (ghi rõ)</option>
+    </select>
+    <input id="nvOther" class="hidden" placeholder="Ghi rõ lý do" style="margin-top:8px">
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="nvCancel">Hủy</button>
+      <button id="nvOk" style="flex:1">Xác nhận không có video</button>
+    </div>
+  </div>
+</div>
+
+<div id="overlay" class="hidden">
+  <div class="sub">Giơ màn hình trước camera (khi kiện còn nguyên niêm phong)</div>
+  <div id="qr"></div>
+  <div class="big" id="ovCode"></div>
+  <div class="sub" id="ovSub"></div>
+  <button id="ovClose" style="margin-top:10px">Đã quay xong mã – Tiếp tục</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get: k => { try { return localStorage.getItem('toty_rt_' + k) || ''; } catch (e) { return ''; } },
+  set: (k, v) => { try { localStorage.setItem('toty_rt_' + k, v); } catch (e) {} }
+};
+const ROUTE_LABEL = { 'Claim brand': 'Nội dung gửi brand', 'Khiếu nại sàn': 'Nội dung khiếu nại gửi sàn', 'CSKH': 'Tin nhắn gửi khách (CSKH)' };
+let META = null, LOOK = null, CUR = null, LAST = null;
+let START = null, NOVIDEO = '';          // bằng chứng của kiện đang kiểm
+let cam = null, camTarget = null, ovTimer = null;
+const STEPS = ['stepScan', 'stepOrder', 'stepCheck', 'stepDone'];
+
+/* ---------- tiện ích ---------- */
+function only(...ids) { STEPS.forEach(s => $(s).classList.toggle('hidden', !ids.includes(s))); window.scrollTo({ top: 0 }); }
+function msg(text, type = 'err') { $('msg').innerHTML = text ? `<div class="msg ${type}">${text}</div>` : ''; if (text) window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function routeClass(r) { return r === 'Claim brand' ? 'brand' : r === 'Khiếu nại sàn' ? 'san' : r === 'CSKH' ? 'cs' : 'noibo'; }
+function norm(s) { return String(s || '').trim().toUpperCase(); }
+function hhmmss(d) { return d.toLocaleTimeString('vi-VN', { hour12: false }); }
+function buzz(ms = 60) { if (navigator.vibrate) navigator.vibrate(ms); }
+function col(name) { return META.cols.indexOf(name); }
+function loiOf(ma) { return META && META.maLoi.find(x => x[col('Mã')] === ma); }
+function hasEvidence() { return !!START || !!NOVIDEO; }
+function orderKey(look) { return look && look.mode === 'order' && look.lines.length ? norm(look.lines[0].maDon) : ''; }
+/** Luồng xử lý theo kênh của dòng đang kiểm (giống hệt logic server) */
+function routeOf(r, laSan) {
+  let route = String(r[col(laSan ? 'Chuyển tới (kênh sàn)' : 'Chuyển tới (ngoài sàn)')] || 'Nội bộ');
+  if (!laSan && route === 'Khiếu nại sàn') route = 'CSKH';
+  return route;
+}
+
+async function api(params, post = false) {
+  const url = store.get('api');
+  if (!url) throw new Error('Chưa nhập Link API trong Cài đặt');
+  const body = Object.assign({ token: store.get('token') }, params);
+  const res = post ? await fetch(url, { method: 'POST', body: JSON.stringify(body) })
+                   : await fetch(url + '?' + new URLSearchParams(body));
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Lỗi không rõ');
+  return data;
+}
+
+/* ---------- cài đặt ---------- */
+async function loadMeta() {
+  META = await api({ action: 'meta' });
+  const groups = {};
+  META.maLoi.forEach(r => (groups[r[col('Nhóm')]] = groups[r[col('Nhóm')]] || []).push(r));
+  $('maLoi').innerHTML = '<option value="">— Chọn nguyên nhân —</option>' + Object.entries(groups).map(([g, rows]) =>
+    `<optgroup label="${esc(g)}">${rows.map(r => `<option value="${esc(r[col('Mã')])}">${esc(r[col('Mã')])} · ${esc(r[col('Mô tả')])}</option>`).join('')}</optgroup>`).join('');
+  $('tinhTrang').innerHTML = META.tinhTrang.map(t => `<option>${esc(t)}</option>`).join('');
+}
+function fillSettings() {
+  ['api', 'token', 'nguoi', 'ban'].forEach(k => $(k).value = store.get(k));
+  $('who').textContent = [store.get('nguoi'), store.get('ban')].filter(Boolean).join(' · ');
+  if (!store.get('api') || !store.get('token') || !store.get('nguoi')) $('settings').open = true;
+}
+$('saveCfg').onclick = async () => {
+  ['api', 'token', 'nguoi', 'ban'].forEach(k => store.set(k, $(k).value.trim()));
+  fillSettings();
+  try { await loadMeta(); msg('Kết nối thành công.', 'ok'); $('settings').open = false; } catch (e) { msg(esc(e.message)); }
+};
+
+/* ---------- camera dùng chung ---------- */
+async function stopCam() {
+  if (cam) { await cam.stop().catch(() => {}); cam.clear && cam.clear(); cam = null; }
+  document.querySelectorAll('.reader').forEach(r => r.classList.add('hidden'));
+  document.querySelectorAll('[data-cam]').forEach(b => b.textContent = b.dataset.cam === 'scan' ? '📷 Bật camera quét' : '📷 Camera');
+  camTarget = null;
+}
+document.querySelectorAll('[data-cam]').forEach(btn => btn.onclick = async () => {
+  const target = btn.dataset.cam;
+  if (cam && camTarget === target) return stopCam();
+  await stopCam();
+  const F = Html5QrcodeSupportedFormats;
+  const box = $('reader-' + target);
+  box.classList.remove('hidden');
+  cam = new Html5Qrcode(box.id, {
+    formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128, F.CODE_39, F.QR_CODE],
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+  });
+  camTarget = target; btn.textContent = '✕ Tắt camera';
+  try {
+    await cam.start({ facingMode: 'environment' },
+      { fps: 10, qrbox: (w, h) => ({ width: Math.min(280, Math.floor(w * 0.85)), height: Math.min(150, Math.floor(h * 0.5)) }) },
+      async text => { buzz(); const t = camTarget; await stopCam(); t === 'scan' ? lookup(text) : verify(text); });
+  } catch (e) {
+    await stopCam();
+    msg('Không mở được camera: ' + esc(e.message || e) + '. Trang phải chạy qua HTTPS và được cấp quyền camera.');
+  }
+});
+
+/* ---------- bằng chứng: quay / không quay được ---------- */
+function triggerRec(codeText, subText) {
+  if (!START) { START = new Date(); NOVIDEO = ''; }
+  $('ovCode').textContent = codeText;
+  $('ovSub').textContent = [subText, hhmmss(START)].filter(Boolean).join(' · ');
+  $('qr').innerHTML = '';
+  if (window.QRCode) new QRCode($('qr'), { text: codeText, width: 220, height: 220 });
+  $('overlay').classList.remove('hidden');
+  clearTimeout(ovTimer); ovTimer = setTimeout(closeOverlay, 6000);
+  updateRecUI();
+}
+function closeOverlay() { clearTimeout(ovTimer); $('overlay').classList.add('hidden'); }
+$('ovClose').onclick = closeOverlay;
+$('overlay').onclick = e => { if (e.target.id === 'overlay') closeOverlay(); };
+
+document.querySelectorAll('[data-novideo]').forEach(b => b.onclick = () => {
+  $('nvReason').selectedIndex = 0; $('nvOther').value = ''; $('nvOther').classList.add('hidden');
+  $('noVideoModal').classList.remove('hidden');
+});
+$('nvReason').onchange = () => $('nvOther').classList.toggle('hidden', $('nvReason').value !== '__khac');
+$('nvCancel').onclick = () => $('noVideoModal').classList.add('hidden');
+$('nvOk').onclick = () => {
+  const v = $('nvReason').value === '__khac' ? $('nvOther').value.trim() : $('nvReason').value;
+  if (!v) return $('nvOther').focus();
+  NOVIDEO = v; START = null;
+  $('noVideoModal').classList.add('hidden');
+  updateRecUI();
+};
+
+function updateRecUI() {
+  const note = START ? 'Đã ghi nhận bắt đầu quay lúc ' + hhmmss(START) + ' (tra video ±3 phút)'
+             : NOVIDEO ? '⚠ Không có video: ' + NOVIDEO : '';
+  $('btnRecOrder').classList.toggle('on', !!START);
+  $('btnRecOrder').textContent = START ? '🎥 Hiện lại mã kiện trước camera' : '🎥 Bắt đầu quay & hiện mã (trước khi mở kiện)';
+  $('recOrderInfo').textContent = hasEvidence() ? note + ' · Có thể rạch kiện & quét sản phẩm.'
+    : 'Bấm nút này trước khi rạch băng keo để quay đủ các mặt kiện còn niêm phong.';
+  $('verifyBox').classList.toggle('locked', !!LOOK && LOOK.mode === 'order' && !hasEvidence());
+
+  $('btnRec').classList.toggle('on', !!START);
+  $('btnRec').textContent = START ? '🎥 Hiện lại mã phiếu trước camera' : '🎥 Bắt đầu quay & hiện mã';
+  $('recInfo').textContent = note;
+  $('btnNoVideoCheck').classList.toggle('hidden', !!START || !!NOVIDEO);
+  if (!$('stepCheck').classList.contains('hidden')) onLoiChange();
+}
+
+/* ---------- B1: tra kiện ---------- */
+async function lookup(code) {
+  code = (code || '').trim(); if (!code) return;
+  msg(''); $('code').value = code;
+  const prevKey = orderKey(LOOK);
+  try {
+    if (!META) await loadMeta();
+    const res = await api({ action: 'lookup', code });
+    // Quét nhầm mã không có trong hệ thống khi đang kiểm dở: chỉ báo lỗi, giữ nguyên đơn & mốc quay
+    if (!res.lines.length && LOOK) return msg('Không tìm thấy mã <b>' + esc(code) + '</b>, đang giữ nguyên đơn hiện tại.');
+    // Chỉ reset bằng chứng khi chuyển sang ĐƠN KHÁC (quét lại cùng vận đơn không mất mốc quay)
+    if (!prevKey || orderKey(res) !== prevKey) { START = null; NOVIDEO = ''; }
+    LOOK = res;
+    renderOrder();
+  } catch (e) { msg(esc(e.message)); }
+}
+
+function lineHtml(l, cls = '') {
+  return `<div class="line ${cls}" data-m="${esc(l.maPhieu)}">
+    <b>${esc(l.maPhieu)}</b> <span class="pill">${esc(l.kenh)}${l.laSan ? '' : ' · ngoài sàn'}</span> <span class="pill">${esc(l.trangThai)}</span>
+    ${l.han ? `<span class="pill ${l.ganHan ? 'hot' : ''}">Hạn KN ${esc(l.han)}</span>` : ''}
+    <div><b>${esc(l.sku)}</b> ${esc(l.tenSP)} · SL ${esc(l.sl)}</div>
+    <div class="meta">Đơn ${esc(l.maDon)}${l.maYC ? ' · YC ' + esc(l.maYC) : ''}${l.vanDon ? ' · VĐ ' + esc(l.vanDon) : ''}${l.khach ? ' · ' + esc(l.khach) : ''}</div>
+    ${l.lyDoKhach ? `<div class="meta">Khách báo: ${esc(l.lyDoKhach)}</div>` : ''}
+  </div>`;
+}
+
+/** pickMode: null (chỉ xem) | {how, preset, filter} → các dòng chờ kiểm bấm được */
+function renderLines(pickMode, highlight = []) {
+  const lines = LOOK.lines;
+  $('lines').innerHTML = lines.length ? lines.map(l => {
+    const can = pickMode && l.pending && (!pickMode.filter || pickMode.filter.includes(l.maPhieu));
+    const cls = [l.pending ? '' : 'done', can ? 'pick' : '', highlight.includes(l.maPhieu) ? 'hl' : ''].join(' ');
+    return lineHtml(l, cls);
+  }).join('') : '<div class="meta" style="margin-top:8px">Không có dòng trả hàng nào khớp mã này. Kiểm tra đơn đã được nhập vào tab Don_tra và đánh mã phiếu chưa.</div>';
+  if (pickMode) document.querySelectorAll('#lines .line.pick').forEach(el =>
+    el.onclick = () => openCheck(LOOK.lines.find(l => l.maPhieu === el.dataset.m), pickMode.how, pickMode.preset));
+}
+
+function renderOrder() {
+  const L = LOOK.lines, pend = L.filter(l => l.pending);
+  $('verifyMsg').innerHTML = ''; $('verify').value = '';
+  if (LOOK.mode === 'order') {
+    const first = L[0];
+    $('orderTitle').textContent = '2. Quay mở kiện & đối chiếu sản phẩm';
+    $('orderHead').innerHTML = `Đơn <b>${esc(first.maDon)}</b> · ${esc(first.kenh)} · ${L.length} dòng, <b>${pend.length}</b> chờ kiểm`;
+    $('recOrderWrap').classList.toggle('hidden', !pend.length);
+    $('verifyBox').classList.toggle('hidden', !pend.length);
+    renderLines(null);
+    only('stepScan', 'stepOrder');
+    updateRecUI();
+    if (pend.length && hasEvidence()) setTimeout(() => $('verify').focus(), 50);
+  } else {
+    $('orderTitle').textContent = '2. Chọn dòng trả hàng (tra theo SKU)';
+    $('orderHead').innerHTML = (LOOK.skuInfo ? `SKU <b>${esc(LOOK.skuInfo.sku)}</b> ${esc(LOOK.skuInfo.tenSP)} · ` : `Mã <b>${esc(LOOK.code)}</b> · `) +
+      `${pend.length} dòng chờ kiểm, sắp theo hạn khiếu nại gần nhất`;
+    $('recOrderWrap').classList.add('hidden');
+    $('verifyBox').classList.add('hidden');
+    $('verifyMsg').innerHTML = pend.length > 1
+      ? '<div class="banner warn">Có nhiều đơn cùng SKU. Đối chiếu mã đơn/vận đơn trên kiện trước khi chọn.</div>' : '';
+    renderLines({ how: 'Tra theo SKU (kiện mất nhãn)' });
+    only('stepScan', 'stepOrder');
+    updateRecUI();
+  }
+}
+
+$('btnRecOrder').onclick = () => {
+  const first = LOOK && LOOK.lines[0];
+  if (!first) return;
+  const codeText = LOOK.lines.length === 1 ? first.maPhieu : (first.vanDon || first.maDon || first.maPhieu);
+  const sub = [first.vanDon && codeText !== first.vanDon ? 'VĐ ' + first.vanDon : '', 'Đơn ' + first.maDon, LOOK.lines.length + ' dòng'].filter(Boolean).join(' · ');
+  triggerRec(codeText, sub);
+};
+
+/* ---------- B2: xác nhận sản phẩm ---------- */
+function verify(code) {
+  code = norm(code); if (!code) return;
+  if (LOOK.mode === 'order' && !hasEvidence()) return msg('Bấm “Bắt đầu quay” (hoặc chọn lý do không quay được) trước khi mở kiện.');
+  $('verify').value = code;
+  const pend = LOOK.lines.filter(l => l.pending);
+  const match = pend.filter(l => norm(l.sku) === code || (l.barcodes || []).map(norm).includes(code));
+  if (match.length === 1) return openCheck(match[0], 'Quét khớp (' + code + ')');
+  if (match.length > 1) {
+    $('verifyMsg').innerHTML = '<div class="banner info">Mã này khớp nhiều dòng. Chọn dòng đúng (xem SL/ghi chú).</div>';
+    return renderLines({ how: 'Quét khớp (' + code + ')', filter: match.map(l => l.maPhieu) }, match.map(l => l.maPhieu));
+  }
+  buzz(300);
+  $('verifyMsg').innerHTML = `<div class="banner warn">⚠ Mã <b>${esc(code)}</b> không khớp sản phẩm nào trong đơn.
+    Có thể khách trả sai / tráo hàng. Chọn dòng tương ứng bên dưới để kiểm với gợi ý <b>U3</b>, hoặc quét lại.</div>`;
+  renderLines({ how: 'Không khớp – quét được ' + code, preset: 'U3' });
+}
+$('btnVerify').onclick = () => verify($('verify').value);
+$('verify').addEventListener('keydown', e => { if (e.key === 'Enter') verify($('verify').value); });
+$('btnNoCode').onclick = () => {
+  if (LOOK.mode === 'order' && !hasEvidence()) return msg('Bấm “Bắt đầu quay” (hoặc chọn lý do không quay được) trước khi mở kiện.');
+  $('verifyMsg').innerHTML = `<div class="banner warn">Chọn dòng bằng tay. Trong form kiểm: <b>U3</b> nếu là hàng lạ/tráo hàng,
+    <b>U1</b> nếu mất vỏ hộp hoặc đã dùng, <b>U2</b> nếu thiếu món. Ghi rõ những gì nhìn thấy vào ghi chú.</div>`;
+  renderLines({ how: 'Chọn tay – không có mã vạch' });
+};
+
+/* ---------- B3: kiểm ---------- */
+function openCheck(l, how, preset, keepEvidence = false) {
+  CUR = l; CUR.how = how;
+  // Giữ bằng chứng khi kiểm các dòng trong cùng 1 kiện (mode 'order') hoặc dòng tách
+  if (!keepEvidence && (!LOOK || LOOK.mode !== 'order')) { START = null; NOVIDEO = ''; }
+  $('checkInfo').innerHTML = `<b>${esc(l.maPhieu)}</b> · ${esc(l.kenh)}${l.laSan ? '' : ' (ngoài sàn)'} · Đơn ${esc(l.maDon)}${l.vanDon ? ' · VĐ ' + esc(l.vanDon) : ''}<br>
+    <b>${esc(l.sku)}</b> ${esc(l.tenSP)}${l.brand ? ' · ' + esc(l.brand) : ''} · SL ${esc(l.sl)}${l.khach ? '<br>Khách: ' + esc(l.khach) : ''}
+    ${l.lyDoKhach ? `<br>Khách báo: <i>${esc(l.lyDoKhach)}</i>` : ''}<br>Xác nhận SKU: ${esc(how)}`;
+  $('checkHint').innerHTML = how.startsWith('Không khớp') || how.startsWith('Chọn tay')
+    ? `<div class="banner warn">${esc(how)}. Ghi rõ hàng thực nhận vào ghi chú.</div>` : '';
+  $('slWrap').classList.toggle('hidden', l.sl <= 1);
+  $('slAp').value = l.sl; $('slAp').max = l.sl;
+  $('maLoi').value = preset || ''; $('ghiChu').value = ''; $('video').value = ''; $('soLo').value = '';
+  if (preset === 'U3' && how.startsWith('Không khớp')) $('ghiChu').value = how + '. ';
+  only('stepCheck');
+  updateRecUI();
+}
+
+$('btnRec').onclick = () => {
+  if (!CUR) return;
+  triggerRec(CUR.maPhieu, [CUR.vanDon && 'VĐ ' + CUR.vanDon, CUR.sku].filter(Boolean).join(' · '));
+};
+
+function onLoiChange() {
+  const r = loiOf($('maLoi').value);
+  const need = r && String(r[col('Bắt buộc bằng chứng')]).trim() === 'Có';
+  const route = r ? routeOf(r, CUR && CUR.laSan) : '';
+  $('soLoWrap').classList.toggle('hidden', !r || !String(r[col('Mã')]).startsWith('A'));
+  $('routePreview').innerHTML = r
+    ? `<div class="route ${routeClass(route)}">→ ${esc(route)} · Bên chịu: ${esc(r[col('Bên chịu')])}<br>
+       <span style="font-weight:400">${esc(r[col('Hướng xử lý mặc định')])}</span></div>` +
+      (need && !hasEvidence() ? '<div class="banner warn">Mã này bắt buộc có bằng chứng: bấm “Bắt đầu quay & hiện mã”, hoặc “Không quay được video” và chọn lý do.</div>' : '')
+    : '';
+  $('btnSubmit').disabled = !r || (need && !hasEvidence());
+}
+$('maLoi').onchange = onLoiChange;
+
+$('btnSubmit').onclick = async () => {
+  const sl = parseInt($('slAp').value, 10) || CUR.sl;
+  if (sl < 1 || sl > CUR.sl) return msg('SL áp dụng phải từ 1 đến ' + CUR.sl);
+  $('btnSubmit').disabled = true;
+  try {
+    const r = await api({
+      action: 'submit', maPhieu: CUR.maPhieu, maLoi: $('maLoi').value, tinhTrang: $('tinhTrang').value,
+      ghiChu: $('ghiChu').value.trim(), video: $('video').value.trim(), soLo: $('soLoWrap').classList.contains('hidden') ? '' : $('soLo').value.trim(),
+      nguoiKiem: store.get('nguoi'), ban: store.get('ban'), slApDung: sl, xacNhanSku: CUR.how,
+      batDau: START ? START.toISOString() : '', lyDoKhongQuay: START ? '' : NOVIDEO, ketThuc: new Date().toISOString()
+    }, true);
+    msg(''); LAST = r;
+    const l = LOOK.lines.find(x => x.maPhieu === r.maPhieu);
+    if (l) { l.pending = false; l.trangThai = r.status; l.sl = sl; }
+    if (r.newLine) LOOK.lines.push(Object.assign({ barcodes: CUR.barcodes, han: CUR.han, ganHan: CUR.ganHan }, r.newLine));
+
+    $('doneInfo').innerHTML = `<div class="route ${routeClass(r.route)}">${esc(r.maPhieu)} → ${esc(r.route)}${r.refId ? ' · ' + esc(r.refId) : ''}</div>
+      <div class="meta" style="margin-top:6px">${esc(r.status)}${r.han ? ' · Hạn khiếu nại: <b>' + esc(r.han) + '</b>' : ''}<br>${esc(r.huong)}</div>`;
+    if (r.draft) {
+      $('draftLabel').textContent = ROUTE_LABEL[r.route] || 'Nội dung soạn sẵn';
+      $('draft').textContent = r.draft;
+      $('draftWrap').classList.remove('hidden');
+      $('draftRefWrap').classList.toggle('hidden', !r.draftRef);
+      $('draftRef').textContent = r.draftRef || '';
+    } else $('draftWrap').classList.add('hidden');
+    $('btnSplitNext').classList.toggle('hidden', !r.newLine);
+    if (r.newLine) $('btnSplitNext').textContent = `Kiểm tiếp phần còn lại · ${r.newLine.maPhieu} (SL ${r.newLine.sl})`;
+    only('stepDone'); buzz(80);
+  } catch (e) { msg(esc(e.message)); }
+  $('btnSubmit').disabled = false; onLoiChange();
+};
+
+$('btnSplitNext').onclick = () => {
+  const nl = LOOK.lines.find(x => x.maPhieu === LAST.newLine.maPhieu);
+  openCheck(nl, CUR.how, null, true);
+};
+
+/* ---------- điều hướng ---------- */
+function copy(text, btn) {
+  const done = () => { const t = btn.textContent; btn.textContent = 'Đã copy'; setTimeout(() => btn.textContent = t, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+}
+function fallbackCopy(text, cb) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); cb(); } catch (e) {}
+  document.body.removeChild(ta);
+}
+$('btnCopyDraft').onclick = e => copy($('draft').textContent, e.target);
+$('btnBack').onclick = () => renderOrder();
+$('btnOrderAgain').onclick = () => renderOrder();
+const restart = () => { stopCam(); LOOK = null; START = null; NOVIDEO = ''; $('code').value = ''; $('lines').innerHTML = ''; only('stepScan'); $('code').focus(); };
+$('btnNext').onclick = restart;
+$('btnRestart').onclick = restart;
+$('btnLookup').onclick = () => lookup($('code').value);
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') lookup($('code').value); });
+
+fillSettings();
+if (store.get('api') && store.get('token')) loadMeta().catch(e => msg(esc(e.message)));
+</script>
+</body>
+</html>
