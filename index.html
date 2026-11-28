@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f2937">
 <title>TOTY – Kiểm hàng trả</title>
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>window.__BDReady = new Promise(r => { window.__BDResolve = r; });</script>
+<script type="module">
+  import { BarcodeDetector } from 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/es/ponyfill.js';
+  window.__BDResolve(BarcodeDetector);
+</script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <style>
   :root { --bg:#f5f5f4; --card:#fff; --ink:#1c1917; --mute:#78716c; --line:#e7e5e4;
@@ -81,6 +85,13 @@
   .thumbs div { position:relative; }
   .thumbs img { width:100%; aspect-ratio:1; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
   .thumbs button { position:absolute; top:4px; right:4px; padding:2px 8px; background:rgba(0,0,0,.65); border-radius:99px; }
+  .camwrap { position:relative; background:#000; border-radius:8px; overflow:hidden; }
+  .camwrap video { width:100%; display:block; max-height:62vh; object-fit:cover; }
+  .camframe { position:absolute; left:50%; top:50%; width:min(70%, 55vh); aspect-ratio:1; transform:translate(-50%,-50%);
+              border:3px solid rgba(255,255,255,.9); border-radius:12px; box-shadow:0 0 0 9999px rgba(0,0,0,.35); pointer-events:none; }
+  .camctl { position:absolute; left:8px; right:8px; bottom:8px; display:flex; gap:6px; justify-content:center; }
+  .camctl button { padding:6px 10px; font-size:13px; background:rgba(0,0,0,.6); border:1px solid rgba(255,255,255,.5); }
+  .camctl button.on { background:#facc15; color:#000; }
   h2.sec { margin-top:18px; padding-top:12px; border-top:1px solid var(--line); }
 </style>
 </head>
@@ -118,7 +129,11 @@
       <input id="qCode" placeholder="Quét hoặc gõ rồi Enter" autocomplete="off">
       <button id="qFindBtn">Tìm</button>
     </div>
-    <div style="margin-top:8px"><button class="ghost" data-cam="quick" style="width:100%">📷 Bật camera quét</button></div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" data-cam="quick" style="flex:1">📷 Bật camera quét</button>
+      <label class="btnlike" for="snap-quick">📸 Chụp ảnh đọc mã</label>
+    </div>
+    <input type="file" id="snap-quick" data-snap="quick" accept="image/*" capture="environment" class="hidden">
     <div id="reader-quick" class="reader hidden"></div>
     <div id="qSuggest"></div>
     <div id="qProduct" class="hidden">
@@ -187,7 +202,11 @@
       <input id="code" placeholder="Quét hoặc gõ mã rồi Enter" autocomplete="off">
       <button id="btnLookup">Tra</button>
     </div>
-    <div style="margin-top:8px"><button class="ghost" data-cam="scan" style="width:100%">📷 Bật camera quét</button></div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" data-cam="scan" style="flex:1">📷 Bật camera quét</button>
+      <label class="btnlike" for="snap-scan">📸 Chụp ảnh đọc mã</label>
+    </div>
+    <input type="file" id="snap-scan" data-snap="scan" accept="image/*" capture="environment" class="hidden">
     <div id="reader-scan" class="reader hidden"></div>
   </section>
 
@@ -212,6 +231,8 @@
         <button class="ghost" data-cam="verify">📷 Camera</button>
         <button class="ghost" id="btnNoCode">Không có mã vạch / tráo hàng</button>
       </div>
+      <div class="row" style="margin-top:8px"><label class="btnlike" for="snap-verify">📸 Chụp ảnh đọc mã</label></div>
+      <input type="file" id="snap-verify" data-snap="verify" accept="image/*" capture="environment" class="hidden">
       <div id="reader-verify" class="reader hidden"></div>
     </div>
     <div id="verifyMsg"></div>
@@ -316,7 +337,7 @@ const store = {
 const ROUTE_LABEL = { 'Claim brand': 'Nội dung gửi brand', 'Khiếu nại sàn': 'Nội dung khiếu nại gửi sàn', 'CSKH': 'Tin nhắn gửi khách (CSKH)' };
 let META = null, LOOK = null, CUR = null, LAST = null;
 let START = null, NOVIDEO = '';          // bằng chứng của kiện đang kiểm
-let cam = null, camTarget = null, ovTimer = null;
+let ovTimer = null;
 const STEPS = ['stepQuick', 'stepScan', 'stepOrder', 'stepCheck', 'stepDone'];
 let MODE = store.get('mode') || 'quick';
 let QP = null, QBY = '', QIMGS = [], QTEM = '';
@@ -331,7 +352,7 @@ function hhmmss(d) { return d.toLocaleTimeString('vi-VN', { hour12: false }); }
 function buzz(ms = 60) { if (navigator.vibrate) navigator.vibrate(ms); }
 function col(name) { return META.cols.indexOf(name); }
 function loiOf(ma) { return META && META.maLoi.find(x => x[col('Mã')] === ma); }
-function hasEvidence() { return !!START || !!NOVIDEO; }
+function hasEvidence() { return !!START || !!NOVIDEO || !!(CUR && CUR.hasAnh); }
 function orderKey(look) { return look && look.mode === 'order' && look.lines.length ? norm(look.lines[0].maDon) : ''; }
 /** Luồng xử lý theo kênh của dòng đang kiểm (giống hệt logic server) */
 function routeOf(r, laSan) {
@@ -360,7 +381,7 @@ async function loadMeta() {
     `<optgroup label="${esc(g)}">${rows.map(r => `<option value="${esc(r[col('Mã')])}">${esc(r[col('Mã')])} · ${esc(r[col('Mô tả')])}</option>`).join('')}</optgroup>`).join('');
   $('tinhTrang').innerHTML = META.tinhTrang.map(t => `<option>${esc(t)}</option>`).join('');
   $('qLoi').innerHTML = $('maLoi').innerHTML;
-  $('qTT').innerHTML = $('tinhTrang').innerHTML;
+  $('qTT').innerHTML = '<option value="">— Chọn tình trạng —</option>' + $('tinhTrang').innerHTML;
   $('qKenh').innerHTML = '<option value="">— Chọn kênh —</option>' +
     (META.kenh || []).map(k => `<option value="${esc(k.name)}">${esc(k.name)}${k.laSan ? '' : ' (ngoài sàn)'}</option>`).join('');
   const nho = store.get('qkenh');
@@ -379,33 +400,173 @@ $('saveCfg').onclick = async () => {
   try { await loadMeta(); msg('Kết nối thành công.', 'ok'); $('settings').open = false; } catch (e) { msg(esc(e.message)); }
 };
 
-/* ---------- camera dùng chung ---------- */
-async function stopCam() {
-  if (cam) { await cam.stop().catch(() => {}); cam.clear && cam.clear(); cam = null; }
-  document.querySelectorAll('.reader').forEach(r => r.classList.add('hidden'));
-  document.querySelectorAll('[data-cam]').forEach(b => b.textContent = b.dataset.cam === 'verify' ? '📷 Camera' : '📷 Bật camera quét');
-  camTarget = null;
+/* ---------- camera dùng chung: getUserMedia + BarcodeDetector (zxing-wasm, chạy cả iOS Safari) ---------- */
+const FMT_1D = ['ean_13', 'ean_8', 'upc_a', 'code_128', 'code_39'];
+const formatsOf = t => t === 'scan' ? FMT_1D.concat(['qr_code']) : FMT_1D;   // QR chỉ dùng khi quét vận đơn
+const BD_CACHE = {};
+async function getDetector(target) {
+  const key = formatsOf(target).join(',');
+  if (BD_CACHE[key]) return BD_CACHE[key];
+  const BD = await Promise.race([window.__BDReady,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('Chưa tải được thư viện đọc mã, kiểm tra mạng rồi thử lại')), 20000))]);
+  return (BD_CACHE[key] = new BD({ formats: formatsOf(target) }));
 }
-document.querySelectorAll('[data-cam]').forEach(btn => btn.onclick = async () => {
-  const target = btn.dataset.cam;
-  if (cam && camTarget === target) return stopCam();
+function onCode(target, text) { buzz(); target === 'scan' ? lookup(text) : target === 'quick' ? quickFind(text) : verify(text); }
+
+let CAM = null;
+async function stopCam() {
+  if (CAM) { CAM.stop = true; clearTimeout(CAM.timer); if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM = null; }
+  document.querySelectorAll('.reader').forEach(r => { r.classList.add('hidden'); r.textContent = ''; });
+  document.querySelectorAll('[data-cam]').forEach(b => b.textContent = b.dataset.cam === 'verify' ? '📷 Camera' : '📷 Bật camera quét');
+}
+const camLabel = d => (d.label || '').toLowerCase();
+const isBack = d => !/front|trước|facetime/.test(camLabel(d));
+function camScore(d) {   // ưu tiên camera ghép của iPhone để lấy nét gần
+  const l = camLabel(d);
+  if (/triple|ba camera|3 camera/.test(l)) return 4;
+  if (/dual wide|kép rộng/.test(l)) return 3;
+  if (/dual|kép/.test(l)) return 2;
+  if (/ultra|siêu rộng|tele/.test(l)) return 0;
+  return 1;
+}
+function openStream(deviceId) {
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (deviceId) v.deviceId = { exact: deviceId }; else v.facingMode = { ideal: 'environment' };
+  return navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+}
+function mkBtn(text) { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; return b; }
+
+async function startCam(target, btn) {
   await stopCam();
-  const F = Html5QrcodeSupportedFormats;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return msg('Trình duyệt không cho dùng camera. Hãy dùng nút 📸 Chụp ảnh đọc mã.');
   const box = $('reader-' + target);
   box.classList.remove('hidden');
-  cam = new Html5Qrcode(box.id, {
-    formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.CODE_128, F.CODE_39, F.QR_CODE],
-    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
-  });
-  camTarget = target; btn.textContent = '✕ Tắt camera';
+  const wrap = document.createElement('div'); wrap.className = 'camwrap';
+  const video = document.createElement('video');
+  video.setAttribute('playsinline', ''); video.setAttribute('muted', ''); video.muted = true; video.autoplay = true;
+  const frame = document.createElement('div'); frame.className = 'camframe';
+  const ctl = document.createElement('div'); ctl.className = 'camctl';
+  const bSw = mkBtn('🔄 Đổi cam'), bZ = mkBtn('2x'), bT = mkBtn('🔦 Đèn');
+  bZ.classList.add('hidden'); bT.classList.add('hidden');
+  ctl.append(bSw, bZ, bT); wrap.append(video, frame, ctl); box.append(wrap);
+  const st = { target, stop: false, stream: null, track: null, devices: [], torch: false, zoomHi: true };
+  CAM = st; btn.textContent = '✕ Tắt camera';
+
+  async function setStream(stream) {
+    if (st.stream) st.stream.getTracks().forEach(t => t.stop());
+    st.stream = stream; st.track = stream.getVideoTracks()[0];
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) {}
+    const caps = (st.track.getCapabilities && st.track.getCapabilities()) || {};
+    st.caps = caps; st.torch = false; bT.classList.remove('on');
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) { bZ.classList.remove('hidden'); await setZoom(true); } else bZ.classList.add('hidden');
+    bT.classList.toggle('hidden', !caps.torch);
+  }
+  async function setZoom(hi) {
+    const z = st.caps.zoom; if (!z) return;
+    const val = hi ? Math.min(z.max, Math.max(z.min, 1.8)) : Math.max(z.min, 1);
+    try { await st.track.applyConstraints({ advanced: [{ zoom: val }] }); st.zoomHi = hi; bZ.textContent = hi ? '1x' : '2x'; } catch (e) {}
+  }
+  bZ.onclick = () => setZoom(!st.zoomHi);
+  bT.onclick = async () => {
+    try { await st.track.applyConstraints({ advanced: [{ torch: !st.torch }] }); st.torch = !st.torch; bT.classList.toggle('on', st.torch); } catch (e) {}
+  };
+  bSw.onclick = async () => {
+    if (st.devices.length < 2) return;
+    const cur = st.track.getSettings().deviceId;
+    const i = st.devices.findIndex(d => d.deviceId === cur);
+    const next = st.devices[(i + 1) % st.devices.length];
+    try { await setStream(await openStream(next.deviceId)); store.set('camId', next.deviceId); bSw.textContent = '🔄 ' + (next.label || 'Đổi cam').slice(0, 18); }
+    catch (e) { msg('Không chuyển được camera: ' + esc(e.message || e)); }
+  };
+
   try {
-    await cam.start({ facingMode: 'environment' },
-      { fps: 10, qrbox: (w, h) => ({ width: Math.min(280, Math.floor(w * 0.85)), height: Math.min(150, Math.floor(h * 0.5)) }) },
-      async text => { buzz(); const t = camTarget; await stopCam(); t === 'scan' ? lookup(text) : t === 'quick' ? quickFind(text) : verify(text); });
+    let stream;
+    try { stream = await openStream(store.get('camId')); } catch (e) { stream = await openStream(null); }
+    await setStream(stream);
+    st.devices = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && isBack(d));
+    if (!store.get('camId') && st.devices.length > 1) {
+      const best = st.devices.slice().sort((a, b) => camScore(b) - camScore(a))[0];
+      if (best && best.deviceId !== st.track.getSettings().deviceId) {
+        try { await setStream(await openStream(best.deviceId)); } catch (e) {}
+      }
+    }
+    bSw.classList.toggle('hidden', st.devices.length < 2);
+    const det = await getDetector(target);
+    // Chống đọc nhầm: chỉ nhận khi cùng 1 mã xuất hiện ở 2 khung hình liên tiếp
+    let last = '';
+    const tick = async () => {
+      if (st.stop || CAM !== st) return;
+      if (video.readyState >= 2) {
+        try {
+          const r = await det.detect(video);
+          const vals = r.map(x => x.rawValue);
+          const hit = vals.find(v => v === last);
+          if (hit && !st.stop && CAM === st) { await stopCam(); onCode(target, hit); return; }
+          last = vals.length === 1 ? vals[0] : (vals.includes(last) ? last : (vals[0] || ''));
+        } catch (e) {}
+      }
+      st.timer = setTimeout(tick, 120);
+    };
+    tick();
   } catch (e) {
     await stopCam();
-    msg('Không mở được camera: ' + esc(e.message || e) + '. Trang phải chạy qua HTTPS và được cấp quyền camera.');
+    msg('Không mở được camera: ' + esc(e.message || e) + '. Trang phải chạy qua HTTPS và được cấp quyền camera. Có thể dùng nút 📸 Chụp ảnh đọc mã.');
   }
+}
+document.querySelectorAll('[data-cam]').forEach(btn => btn.onclick = () => {
+  if (CAM && CAM.target === btn.dataset.cam) return stopCam();
+  startCam(btn.dataset.cam, btn);
+});
+
+/* Dự phòng: chụp ảnh bằng Camera gốc (nét hơn) rồi đọc mã; thử ảnh gốc, ảnh tăng tương phản, ảnh xoay 90° */
+function loadImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Không đọc được ảnh')); };
+    img.src = url;
+  });
+}
+function canvasOf(img, deg, enhance) {
+  const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+  const w = Math.round(img.width * k), h = Math.round(img.height * k), rot = deg % 180 !== 0;
+  const c = document.createElement('canvas'); c.width = rot ? h : w; c.height = rot ? w : h;
+  const g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(img, -w / 2, -h / 2, w, h);
+  if (enhance) {   // xám + tăng tương phản (tự làm vì Safari không hỗ trợ ctx.filter)
+    const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+    for (let i = 0; i < a.length; i += 4) {
+      const y = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2];
+      const v = Math.max(0, Math.min(255, (y - 128) * 1.8 + 128));
+      a[i] = a[i + 1] = a[i + 2] = v;
+    }
+    g.putImageData(d, 0, 0);
+  }
+  return c;
+}
+async function decodeFile(target, file) {
+  if (!file) return;
+  msg('');
+  try {
+    await stopCam();
+    const det = await getDetector(target);
+    const img = await loadImage(file);
+    // Thử 4 biến thể; lấy mã xuất hiện nhiều lần nhất (loại mã đọc nhầm chỉ xuất hiện lẻ tẻ)
+    const count = {};
+    for (const [deg, enh] of [[0, false], [0, true], [90, true], [90, false]]) {
+      const r = await det.detect(canvasOf(img, deg, enh));
+      r.forEach((x, i) => { count[x.rawValue] = (count[x.rawValue] || 0) + (i === 0 ? 1.1 : 1); });
+    }
+    const best = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+    if (best) return onCode(target, best);
+    buzz(300);
+    msg('Không đọc được mã trong ảnh. Chụp gần hơn, đủ sáng, giữ tem phẳng và vừa khung; hoặc gõ mã tay.');
+  } catch (e) { msg(esc(e.message || e)); }
+}
+document.querySelectorAll('[data-snap]').forEach(inp => inp.onchange = async e => {
+  await decodeFile(inp.dataset.snap, e.target.files[0]); e.target.value = '';
 });
 
 /* ---------- bằng chứng: quay / không quay được ---------- */
@@ -645,7 +806,7 @@ const BY_LABEL = { barcode: 'quét barcode', sku: 'gõ mã Toty', model: 'mã mo
 function resetQuick() {
   QP = null; QBY = ''; QIMGS = []; QTEM = '';
   ['qCode', 'qMoTa', 'qMaDon', 'qVanDon', 'qLyDo', 'qSoLo', 'qGhiChu'].forEach(id => $(id).value = '');
-  $('qSl').value = 1; $('qLoi').value = '';
+  $('qSl').value = 1; $('qLoi').value = ''; $('qTT').value = '';
   $('qSuggest').innerHTML = ''; $('qProduct').classList.add('hidden'); $('qForm').classList.add('hidden');
   document.querySelectorAll('#qTem button').forEach(b => b.classList.remove('on'));
   renderThumbs(); onQLoi();
@@ -743,6 +904,7 @@ $('qSubmit').onclick = async () => {
   if (!QP) return msg('Chưa chọn sản phẩm.');
   if (!QTEM) return msg('Chọn tình trạng tem / hộp.');
   if (!$('qKenh').value) return msg('Chọn kênh trả về.');
+  if (!$('qTT').value) return msg('Chọn tình trạng hàng.');
   if (QP.sku === 'CHUA-RO' && !$('qMoTa').value.trim()) return msg('Nhập mô tả cho sản phẩm chưa rõ mã.');
   const sl = parseInt($('qSl').value, 10);
   if (!(sl >= 1)) return msg('Số lượng phải ≥ 1.');
