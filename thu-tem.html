@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f2937">
+<meta name="robots" content="noindex">
+<title>TOTY – Thử nhận diện tem</title>
+<script>window.__BDReady = new Promise(r => { window.__BDResolve = r; });</script>
+<script type="module">
+  import { BarcodeDetector } from 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/es/ponyfill.js';
+  window.__BDResolve(BarcodeDetector);
+</script>
+<style>
+  :root { --bg:#f5f5f4; --card:#fff; --ink:#1c1917; --mute:#78716c; --line:#e7e5e4; --ok:#15803d; --bad:#b91c1c; --warn:#a16207; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#1f2937; color:#fff; padding:12px 16px; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header small { opacity:.75; }
+  main { max-width:560px; margin:0 auto; padding:12px 12px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  h2 { font-size:14px; margin:0 0 8px; color:var(--mute); font-weight:600; }
+  label { display:block; font-size:13px; color:var(--mute); margin:10px 0 4px; }
+  input[type=text], input[type=password] { width:100%; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+  button, .btn { display:inline-block; font:inherit; font-weight:600; border:0; border-radius:8px; padding:12px 14px; cursor:pointer; background:#1f2937; color:#fff; text-align:center; }
+  button.ghost, .btn.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button.ok { background:var(--ok); } button.bad { background:var(--bad); }
+  button:disabled { opacity:.5; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  .big { width:100%; padding:16px; font-size:17px; }
+  .hide { display:none !important; }
+  #preview { width:100%; max-height:260px; object-fit:contain; border-radius:8px; background:#e7e5e4; margin-top:10px; }
+  .step { display:flex; gap:10px; padding:8px 0; border-top:1px solid var(--line); }
+  .step:first-of-type { border-top:0; }
+  .step b { flex:0 0 108px; font-weight:600; }
+  .step span { flex:1; word-break:break-word; }
+  .good { color:var(--ok); } .fail { color:var(--bad); } .wait { color:var(--mute); } .warnc { color:var(--warn); }
+  .prod { display:flex; gap:12px; align-items:flex-start; }
+  .prod img { width:96px; height:96px; object-fit:contain; border:1px solid var(--line); border-radius:8px; background:#fff; flex:0 0 96px; }
+  .prod .sku { font-size:22px; font-weight:700; letter-spacing:.5px; }
+  .prod .meta { color:var(--mute); font-size:13px; }
+  .sug { display:block; width:100%; text-align:left; margin-top:8px; font-weight:500; }
+  .msg { font-size:13px; color:var(--mute); margin-top:8px; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#fafaf9; border:1px solid var(--line); border-radius:8px; padding:8px; max-height:220px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:4px 0; } td:last-child { text-align:right; font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TOTY – Thử nhận diện tem</h1>
+  <small>Trang thử. Không ghi gì vào sheet trả hàng.</small>
+</header>
+<main>
+  <details class="card" id="settings">
+    <summary>Cài đặt kết nối</summary>
+    <label>Link API (giống app Kiểm hàng trả)</label>
+    <input type="text" id="api" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    <label>Mã TOKEN</label>
+    <input type="password" id="token" autocomplete="off">
+    <div class="row" style="margin-top:10px"><button id="saveCfg">Lưu</button></div>
+    <div class="msg" id="cfgMsg"></div>
+  </details>
+
+  <div class="card">
+    <label class="btn big" for="cam">📷 Chụp tem</label>
+    <input class="hide" type="file" id="cam" accept="image/*" capture="environment">
+    <div style="height:8px"></div>
+    <label class="btn ghost big" for="pick" style="font-size:15px;padding:11px">Chọn ảnh có sẵn</label>
+    <input class="hide" type="file" id="pick" accept="image/*">
+    <div class="msg">Chụp sao cho tem chiếm phần lớn khung hình, đủ sáng, không lóa. Tem nằm ngang hay dọc đều được.</div>
+    <div class="msg" id="ocrState"></div>
+    <img id="preview" class="hide" alt="Ảnh vừa chụp">
+  </div>
+
+  <div class="card hide" id="steps">
+    <h2>Kết quả từng cách đọc</h2>
+    <div class="step"><b>Barcode</b><span id="sBar" class="wait">…</span></div>
+    <div class="step"><b>Mã trên tem</b><span id="sCode" class="wait">…</span></div>
+    <div class="step"><b>Tên trên tem</b><span id="sName" class="wait">…</span></div>
+  </div>
+
+  <div class="card hide" id="result">
+    <h2 id="resTitle">Sản phẩm nhận ra</h2>
+    <div id="resBody"></div>
+    <div id="judge" class="hide">
+      <div class="row" style="margin-top:12px">
+        <button class="ok" id="btnRight">✓ Đúng mã này</button>
+        <button class="bad" id="btnWrong">✗ Sai</button>
+      </div>
+    </div>
+    <div id="wrongBox" class="hide">
+      <label>Mã đúng là gì? (bỏ trống nếu không biết)</label>
+      <input type="text" id="trueSku" placeholder="VD: EM09" autocapitalize="characters" autocomplete="off">
+      <div class="row" style="margin-top:8px"><button id="btnWrongSave">Ghi nhận</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Số liệu thử trên máy này</h2>
+    <table id="tally"></table>
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" id="btnCopy">Chép số liệu</button>
+      <button class="ghost" id="btnReset">Xóa số liệu</button>
+    </div>
+    <div class="msg" id="tallyMsg"></div>
+  </div>
+
+  <details class="card">
+    <summary>Chữ máy đọc được (để gửi khi nhận sai)</summary>
+    <pre id="raw">Chưa có.</pre>
+  </details>
+</main>
+
+<script>
+const CDN = 'https://cdn.jsdelivr.net/npm/';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+const secs = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
+
+/* ---------- kết nối: dùng chung Link API và TOKEN đã lưu của app Kiểm hàng trả ---------- */
+$('api').value = store.get('toty_rt_api');
+$('token').value = store.get('toty_rt_token');
+if (!$('api').value || !$('token').value) $('settings').open = true;
+$('saveCfg').onclick = async () => {
+  store.set('toty_rt_api', $('api').value.trim());
+  store.set('toty_rt_token', $('token').value.trim());
+  $('cfgMsg').textContent = 'Đang thử kết nối…';
+  try { await findSku('LT01'); $('cfgMsg').textContent = 'Kết nối thành công.'; $('settings').open = false; }
+  catch (e) { $('cfgMsg').textContent = 'Chưa kết nối được: ' + e.message; }
+};
+async function findSku(q) {
+  const url = store.get('toty_rt_api');
+  if (!url) throw new Error('Chưa nhập Link API trong Cài đặt');
+  const res = await fetch(url + '?' + new URLSearchParams({ token: store.get('toty_rt_token'), action: 'findSku', q: q }));
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || 'Lỗi không rõ');
+  return data;
+}
+
+/* ---------- đọc chữ (Tesseract, chạy ngay trên máy, tải một lần rồi trình duyệt tự nhớ) ---------- */
+function loadScript(src) {
+  return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('Không tải được thư viện đọc chữ')); document.head.appendChild(s); });
+}
+let OCR = null;
+function ocrWorker() {
+  if (OCR) return OCR;
+  OCR = (async () => {
+    $('ocrState').textContent = 'Đang tải bộ đọc chữ (lần đầu khoảng 10 MB)…';
+    await loadScript(CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js');
+    const w = await Tesseract.createWorker('eng', 1, { logger: m => {
+      if (m.status === 'recognizing text') $('sCode').textContent = 'Đang đọc chữ… ' + Math.round(m.progress * 100) + '%';
+    } });
+    await w.setParameters({ tessedit_pageseg_mode: '11' });   // chữ rời rạc: hợp với tem dán trên hộp nhiều chữ
+    $('ocrState').textContent = 'Bộ đọc chữ đã sẵn sàng.';
+    return w;
+  })();
+  OCR.catch(e => { OCR = null; $('ocrState').textContent = e.message + '. Kiểm tra mạng rồi chụp lại.'; });
+  return OCR;
+}
+ocrWorker().catch(() => {});
+
+/* ---------- ảnh → canvas ----------
+   Cỡ thường (cạnh dài 2200 px): nhanh, nhẹ RAM, đủ cho barcode và phần lớn tem.
+   Cỡ lớn (4032 px): chỉ dùng khi cỡ thường không đọc ra mã, vì chữ trên tem nhỏ cần cao khoảng 30 px mới đọc chắc. */
+const SIZE_FAST = 2200, SIZE_BIG = 4032;
+async function toCanvas(file, target) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    src = await new Promise((ok, fail) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => fail(new Error('Không mở được ảnh')); im.src = URL.createObjectURL(file); });
+  }
+  const w = src.width, h = src.height, long = Math.max(w, h);
+  const k = target / long;
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+/* ---------- 1) barcode ---------- */
+const FMT_1D = ['ean_13', 'ean_8', 'upc_a', 'code_128', 'code_39'];
+async function readBarcode(canvas) {
+  const BD = await Promise.race([window.__BDReady, new Promise((_, rej) => setTimeout(() => rej(new Error('Chưa tải được thư viện đọc mã vạch')), 20000))]);
+  const det = new BD({ formats: FMT_1D });
+  let found = await det.detect(canvas);
+  if (!found.length) {   // thử lại ở cỡ nhỏ hơn: vạch quá to đôi khi khó đọc hơn
+    const s = document.createElement('canvas');
+    s.width = Math.round(canvas.width / 2); s.height = Math.round(canvas.height / 2);
+    s.getContext('2d').drawImage(canvas, 0, 0, s.width, s.height);
+    found = await det.detect(s);
+  }
+  const vals = found.map(f => String(f.rawValue || '').trim()).filter(Boolean);
+  return vals.filter(v => /^\d{8,14}$/.test(v))[0] || vals[0] || '';
+}
+
+/* ---------- 2) mã nội bộ trong chữ đọc được ---------- */
+// Mã TOTY: 2 chữ + 2 số. Máy hay nhầm số thành chữ (0→O/Q, 1→I/L, 5→S, 8→B) nên ở vị trí chắc chắn là mã thì sửa lại.
+const FIX = { O: '0', Q: '0', D: '0', I: '1', L: '1', S: '5', B: '8', Z: '2' };
+const fixCode = c => c.slice(0, 2) + c.slice(2).replace(/[OQDILSBZ]/g, x => FIX[x]);
+function codeCandidates(text) {
+  const up = String(text).toUpperCase();
+  const score = {};
+  const add = (c, s) => { if (/^[A-Z]{2}\d{2}$/.test(c)) score[c] = (score[c] || 0) + s; };
+  let m;
+  const reItem = /ITEM\s*N[O0][.,]?\s*[:;]?\s*([A-Z]{2}[0-9OQDILSBZ]{2})(?![A-Z0-9])/g;        // "Item no.: EM09"
+  while ((m = reItem.exec(up))) add(fixCode(m[1]), 5);
+  up.split('\n').forEach(line => {                                                             // "... - Blokees - EM09" ở cuối dòng tên
+    const e = line.match(/[-–—]\s*([A-Z]{2}[0-9OQDILSBZ]{2})(?:\s+([A-Z]{2}[0-9OQDILSBZ]{2}))?\W*$/);
+    if (e) { add(fixCode(e[1]), 3); if (e[2]) add(fixCode(e[2]), 2); }
+  });
+  const reAny = /(^|[^A-Z0-9])([A-Z]{2}\d{2})(?![A-Z0-9])/g;                                   // mọi cụm đúng dạng
+  while ((m = reAny.exec(up))) add(m[2], 1);
+  return Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, 6);
+}
+async function verifyCodes(cands) {
+  const res = await Promise.all(cands.map(c => findSku(c).then(r => (r.exact && String(r.exact.sku).toUpperCase() === c) ? r.exact : null).catch(() => null)));
+  return res.filter(Boolean);   // giữ thứ tự ưu tiên
+}
+
+/* ---------- 3) tên trên tem (dự phòng khi không đọc ra mã) ---------- */
+const GENERIC = /^(m\S{0,2} h\S{1,3}nh|trang tr\S{0,2}|marvel|transformers|blokees|heroes|dc|disney|series|version|nh[aà] nh[aâ]p kh[aẩ]u|b[oộ] l[aắ]p r[aá]p|[đd][oồ] ch[oơ]i)\b/i;
+function nameQueries(text) {
+  const out = [];
+  String(text).split('\n').map(l => l.trim()).filter(l => /\s[-–—]\s/.test(l)).slice(0, 4).forEach(line => {
+    line.split(/\s[-–—]\s/).map(s => s.replace(/[^0-9A-Za-zÀ-ỹ ]+/g, ' ').replace(/\s+/g, ' ').trim()).forEach(seg => {
+      if (seg.length < 5 || seg.length > 40 || GENERIC.test(seg) || /^[A-Z]{2}\d{2}$/i.test(seg)) return;
+      if (out.indexOf(seg) < 0) out.push(seg);
+    });
+  });
+  return out.sort((a, b) => b.length - a.length).slice(0, 3);
+}
+async function byName(text) {
+  const qs = nameQueries(text);
+  const count = {}, prod = {};
+  const lists = await Promise.all(qs.map(q => findSku(q).then(r => r.exact ? [r.exact] : (r.suggestions || [])).catch(() => [])));
+  lists.forEach(list => list.forEach((p, i) => { count[p.sku] = (count[p.sku] || 0) + 1 + (5 - i) / 100; prod[p.sku] = p; }));
+  return { queries: qs, list: Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 3).map(s => prod[s]) };
+}
+
+/* ---------- hiển thị ---------- */
+function prodHtml(p) {
+  return '<div class="prod">' + (p.img ? '<img src="' + esc(p.img) + '" alt="" referrerpolicy="no-referrer">' : '') +
+    '<div><div class="sku">' + esc(p.sku) + '</div><div>' + esc(p.ten) + '</div>' +
+    '<div class="meta">' + esc([p.brand, p.model && ('Model ' + p.model), p.barcode].filter(Boolean).join(' · ')) + '</div></div></div>';
+}
+const setStep = (id, cls, text) => { $(id).className = cls; $(id).textContent = text; };
+
+let CUR = null;   // lượt thử đang hiển thị
+let PREVIEW_URL = '';
+async function run(file) {
+  if (!file) return;
+  CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', judged: false };
+  $('steps').classList.remove('hide');
+  $('result').classList.add('hide'); $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
+  setStep('sBar', 'wait', 'Đang đọc…'); setStep('sCode', 'wait', 'Đang chờ…'); setStep('sName', 'wait', 'Chỉ dùng khi không đọc ra mã');
+  if (PREVIEW_URL) URL.revokeObjectURL(PREVIEW_URL);
+  PREVIEW_URL = URL.createObjectURL(file);
+  $('preview').src = PREVIEW_URL; $('preview').classList.remove('hide');
+  let canvas;
+  try { canvas = await toCanvas(file, SIZE_FAST); } catch (e) { setStep('sBar', 'fail', e.message); return; }
+  const me = CUR;
+
+  // 1) barcode
+  let barProd = null;
+  const t1 = Date.now();
+  try {
+    me.bar = await readBarcode(canvas);
+    if (!me.bar) setStep('sBar', 'fail', 'Không đọc được mã vạch (' + secs(Date.now() - t1) + ')');
+    else {
+      const r = await findSku(me.bar);
+      if (r.exact) { barProd = r.exact; me.barSku = r.exact.sku; setStep('sBar', 'good', me.bar + ' → ' + r.exact.sku + ' (' + secs(Date.now() - t1) + ')'); }
+      else setStep('sBar', 'warnc', me.bar + ': đọc được nhưng không có trong data');
+    }
+  } catch (e) { setStep('sBar', 'fail', e.message); }
+  if (me !== CUR) return;
+
+  // 2) chữ trên tem
+  let codeProd = null, nameRes = null;
+  const t2 = Date.now();
+  try {
+    setStep('sCode', 'wait', 'Đang đọc chữ…');
+    const w = await ocrWorker();
+    // Đọc theo bậc: dừng ngay khi ra mã. Bậc sau chỉ chạy khi bậc trước không ra.
+    const PASSES = [[SIZE_FAST, '11', 'cỡ thường'], [SIZE_BIG, '11', 'cỡ lớn'], [SIZE_BIG, '6', 'cỡ lớn, kiểu khối chữ']];
+    let cands = [], hits = [], big = null, used = '';
+    for (let i = 0; i < PASSES.length && !hits.length; i++) {
+      const [size, psm, label] = PASSES[i];
+      if (i > 0) setStep('sCode', 'wait', 'Chưa thấy mã, đọc lại ở ' + label + '…');
+      let cv = canvas;
+      if (size !== SIZE_FAST) { if (!big) big = await toCanvas(file, SIZE_BIG); cv = big; }
+      await w.setParameters({ tessedit_pageseg_mode: psm });
+      const out = await w.recognize(cv);
+      const txt = out.data.text || '';
+      me.text += (i ? '\n=== ' + label + ' ===\n' : '') + txt;
+      const c = codeCandidates(txt);
+      cands = cands.concat(c.filter(x => cands.indexOf(x) < 0));
+      hits = c.length ? await verifyCodes(c) : [];
+      used = label;
+    }
+    me.pass = used;
+    if (big) { big.width = big.height = 0; }   // trả RAM ngay
+    $('raw').textContent = me.text || '(không đọc được chữ nào)';
+    if (hits.length) { codeProd = hits[0]; me.code = hits[0].sku; setStep('sCode', 'good', hits[0].sku + ' [' + used + ']' + (hits.length > 1 ? ' (còn thấy: ' + hits.slice(1).map(h => h.sku).join(', ') + ')' : '') + ' (' + secs(Date.now() - t2) + ')'); }
+    else setStep('sCode', 'fail', (cands.length ? 'Thấy ' + cands.join(', ') + ' nhưng không có trong data' : 'Không thấy mã nào') + ' (' + secs(Date.now() - t2) + ')');
+    // 3) tên: chỉ chạy khi cả barcode lẫn mã đều không ra
+    if (!barProd && !codeProd) {
+      setStep('sName', 'wait', 'Đang dò theo tên…');
+      nameRes = await byName(me.text);
+      if (nameRes.list.length) { me.nameTop = nameRes.list[0].sku; setStep('sName', 'warnc', 'Gợi ý: ' + nameRes.list.map(p => p.sku).join(', ')); }
+      else setStep('sName', 'fail', nameRes.queries.length ? 'Không khớp tên nào' : 'Không đọc được dòng tên');
+    } else setStep('sName', 'wait', 'Không cần dùng');
+  } catch (e) { setStep('sCode', 'fail', e.message); }
+  if (me !== CUR) return;
+
+  // kết luận
+  $('result').classList.remove('hide');
+  const final = barProd || codeProd;
+  if (final) {
+    me.final = final.sku;
+    const how = barProd && codeProd ? (barProd.sku === codeProd.sku ? 'barcode và mã trên tem trùng nhau' : 'barcode') : barProd ? 'barcode' : 'mã in trên tem';
+    $('resTitle').textContent = 'Sản phẩm nhận ra (theo ' + how + ')';
+    let html = prodHtml(final);
+    if (barProd && codeProd && barProd.sku !== codeProd.sku)
+      html += '<div class="msg warnc">Chú ý: barcode ra ' + esc(barProd.sku) + ' nhưng chữ trên tem ra ' + esc(codeProd.sku) + '. Kiểm tra lại tem.</div>';
+    $('resBody').innerHTML = html;
+    $('judge').classList.remove('hide');
+  } else if (nameRes && nameRes.list.length) {
+    $('resTitle').textContent = 'Không đọc ra mã. Gợi ý theo tên, bấm vào sản phẩm đúng:';
+    $('resBody').innerHTML = nameRes.list.map(p => '<button class="ghost sug" data-sku="' + esc(p.sku) + '">' + prodHtml(p) + '</button>').join('') +
+      '<button class="bad sug" data-sku="">Không có sản phẩm đúng</button>';
+    $('resBody').querySelectorAll('button').forEach(b => { b.onclick = () => record(b.dataset.sku ? 'name' : 'wrong', b.dataset.sku); });
+  } else {
+    $('resTitle').textContent = 'Không nhận ra sản phẩm';
+    $('resBody').innerHTML = '<div class="msg">Chụp lại gần hơn, đủ sáng, tránh lóa. Nếu vẫn không được thì bấm Ghi nhận để tính là một lượt hỏng.</div>' +
+      '<div class="row" style="margin-top:10px"><button class="ghost" id="btnMiss">Ghi nhận lượt hỏng</button></div>';
+    $('btnMiss').onclick = () => record('miss', '');
+  }
+}
+$('cam').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
+$('pick').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
+
+/* ---------- số liệu thử: chỉ lưu trên máy này ---------- */
+const LOG_KEY = 'toty_thutem_log';
+const logs = () => { try { return JSON.parse(store.get(LOG_KEY) || '[]'); } catch (e) { return []; } };
+function record(verdict, trueSku) {
+  if (!CUR || CUR.judged) return;
+  CUR.judged = true;
+  const l = logs();
+  l.push({ t: new Date().toISOString().slice(0, 16), v: verdict, bar: CUR.bar, barSku: CUR.barSku, code: CUR.code, name: CUR.nameTop, final: CUR.final, pass: CUR.pass || '',
+           true: String(trueSku || '').toUpperCase(), text: verdict === 'right' ? '' : CUR.text.slice(0, 600) });
+  store.set(LOG_KEY, JSON.stringify(l.slice(-200)));
+  $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
+  $('resBody').insertAdjacentHTML('beforeend', '<div class="msg good">Đã ghi nhận. Chụp tem tiếp theo.</div>');
+  $('resBody').querySelectorAll('button').forEach(b => { b.disabled = true; });
+  renderTally();
+}
+$('btnRight').onclick = () => record('right', CUR.final);
+$('btnWrong').onclick = () => { $('judge').classList.add('hide'); $('wrongBox').classList.remove('hide'); $('trueSku').value = ''; };
+$('btnWrongSave').onclick = () => record('wrong', $('trueSku').value.trim());
+
+function summary() {
+  const l = logs(), n = l.length;
+  const pct = k => n ? ' (' + Math.round(100 * k / n) + '%)' : '';
+  const right = l.filter(x => x.v === 'right').length, byName = l.filter(x => x.v === 'name').length;
+  const bar = l.filter(x => x.barSku).length, code = l.filter(x => x.code).length;
+  const onlyCode = l.filter(x => x.v === 'right' && !x.barSku && x.code).length;
+  return [['Số tem đã thử', n], ['Barcode ra mã', bar + pct(bar)], ['Chữ trên tem ra mã', code + pct(code)],
+          ['  trong đó phải đọc cỡ lớn', l.filter(x => x.code && x.pass && x.pass !== 'cỡ thường').length],
+          ['Kết quả đúng', right + pct(right)], ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
+          ['Phải chọn theo tên', byName], ['Sai hoặc không nhận ra', n - right - byName]];
+}
+function renderTally() { $('tally').innerHTML = summary().map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>').join(''); }
+$('btnCopy').onclick = async () => {
+  const bad = logs().filter(x => x.v !== 'right');
+  const txt = summary().map(r => r[0] + ': ' + r[1]).join('\n') + '\n\n' +
+    bad.map(x => '--- ' + x.t + ' | ' + x.v + ' | barcode ' + (x.bar || '-') + ' | máy ra ' + (x.final || x.name || '-') + ' | đúng là ' + (x.true || '?') + '\n' + x.text).join('\n');
+  try { await navigator.clipboard.writeText(txt); $('tallyMsg').textContent = 'Đã chép. Dán vào tin nhắn để gửi.'; }
+  catch (e) { $('raw').textContent = txt; $('tallyMsg').textContent = 'Không chép tự động được. Số liệu nằm ở ô "Chữ máy đọc được" bên dưới, bấm giữ để chép.'; }
+};
+let resetArmed = 0;
+$('btnReset').onclick = () => {
+  if (Date.now() - resetArmed < 4000) { store.set(LOG_KEY, '[]'); resetArmed = 0; $('tallyMsg').textContent = 'Đã xóa.'; renderTally(); }
+  else { resetArmed = Date.now(); $('tallyMsg').textContent = 'Bấm Xóa số liệu lần nữa để xác nhận.'; }
+};
+renderTally();
+</script>
+</body>
+</html>

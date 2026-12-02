@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f2937">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="TOTY Trả hàng">
 <title>TOTY – Kiểm hàng trả</title>
 <script>window.__BDReady = new Promise(r => { window.__BDResolve = r; });</script>
 <script type="module">
@@ -114,6 +117,27 @@
     <label>Bàn / Camera số</label>
     <input id="ban" placeholder="VD: Bàn 1 – Cam 2">
     <div style="margin-top:10px"><button id="saveCfg">Lưu &amp; kết nối</button></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button class="ghost" data-cam="setup" data-label="📷 Quét mã cài đặt" style="flex:1">📷 Quét mã cài đặt</button>
+      <button class="ghost" id="shareCfg" style="flex:1">👥 Cài cho nhân viên</button>
+    </div>
+    <div id="reader-setup" class="reader hidden"></div>
+    <div id="setupAsk" class="hidden" style="margin-top:10px">
+      <div>Mã cài đặt này trỏ tới một Link API khác với link đang dùng trên máy. Đổi sang kết nối mới?</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button id="setupYes" style="flex:1">Đổi sang kết nối mới</button>
+        <button class="ghost" id="setupNo" style="flex:1">Giữ như cũ</button>
+      </div>
+    </div>
+    <div id="shareBox" class="hidden" style="margin-top:12px;text-align:center">
+      <div id="shareQr" style="display:inline-block;padding:10px;background:#fff"></div>
+      <div style="font-size:13px;color:var(--mute);margin:8px 0;text-align:left">
+        Nhân viên mở app, vào Cài đặt, bấm <b>Quét mã cài đặt</b> rồi quét mã này ngay trên máy quản lý.
+        Mã này chứa TOKEN: không chụp lại, không gửi qua tin nhắn. Xong thì bấm Ẩn mã.
+      </div>
+      <button class="ghost" id="shareClose" style="width:100%">Ẩn mã</button>
+    </div>
+    <div style="font-size:12px;color:var(--mute);margin-top:10px">Phiên bản 3.3.0</div>
   </details>
 
   <div class="tabs" id="modeTabs">
@@ -400,9 +424,64 @@ $('saveCfg').onclick = async () => {
   try { await loadMeta(); msg('Kết nối thành công.', 'ok'); $('settings').open = false; } catch (e) { msg(esc(e.message)); }
 };
 
+/* ---------- cài đặt một chạm (v3.3): mã QR / link chứa Link API + TOKEN ---------- */
+// Chỉ nhận Link API là web app Apps Script, để một link lạ không thể trỏ app sang máy chủ khác.
+const SETUP_API_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+const b64u = {
+  enc: s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+  dec: s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))))
+};
+function setupLink() {
+  return location.origin + location.pathname + '#caidat=' + b64u.enc(JSON.stringify({ a: store.get('api'), t: store.get('token') }));
+}
+function parseSetup(text) {
+  const m = String(text || '').match(/#caidat=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const o = JSON.parse(b64u.dec(m[1]));
+    if (o && SETUP_API_RE.test(String(o.a || '')) && o.t) return { api: String(o.a), token: String(o.t) };
+  } catch (e) {}
+  return null;
+}
+let SETUP_PENDING = null;
+async function applySetup(cfg, confirmed) {
+  const cur = store.get('api');
+  if (cur && cur !== cfg.api && !confirmed) {   // máy đã có kết nối khác: hỏi trước khi đổi
+    SETUP_PENDING = cfg; $('settings').open = true; $('setupAsk').classList.remove('hidden');
+    $('setupAsk').scrollIntoView({ block: 'center' });
+    return;
+  }
+  SETUP_PENDING = null; $('setupAsk').classList.add('hidden');
+  store.set('api', cfg.api); store.set('token', cfg.token);
+  fillSettings();
+  if (!store.get('nguoi')) {
+    $('settings').open = true;
+    msg('Đã nhận kết nối. Nhập <b>Tên người kiểm</b> rồi bấm Lưu &amp; kết nối.', 'ok');
+    $('nguoi').focus();
+    return;
+  }
+  try { await loadMeta(); msg('Cài đặt xong, kết nối thành công.', 'ok'); $('settings').open = false; } catch (e) { msg(esc(e.message)); }
+}
+function onSetupCode(text) {
+  const cfg = parseSetup(text);
+  if (!cfg) return msg('Mã vừa quét không phải mã cài đặt của app này.');
+  applySetup(cfg, false);
+}
+$('setupYes').onclick = () => { if (SETUP_PENDING) applySetup(SETUP_PENDING, true); };
+$('setupNo').onclick = () => { SETUP_PENDING = null; $('setupAsk').classList.add('hidden'); };
+$('shareCfg').onclick = () => {
+  if (!store.get('api') || !store.get('token')) return msg('Máy này chưa có Link API và TOKEN. Nhập rồi bấm Lưu &amp; kết nối trước.');
+  if (!window.QRCode) return msg('Chưa tải được thư viện tạo mã QR, kiểm tra mạng rồi thử lại.');
+  $('shareQr').innerHTML = '';
+  new QRCode($('shareQr'), { text: setupLink(), width: 260, height: 260, correctLevel: QRCode.CorrectLevel.L });
+  $('shareBox').classList.remove('hidden');
+  $('shareBox').scrollIntoView({ block: 'center' });
+};
+$('shareClose').onclick = () => { $('shareBox').classList.add('hidden'); $('shareQr').innerHTML = ''; };
+
 /* ---------- camera dùng chung: getUserMedia + BarcodeDetector (zxing-wasm, chạy cả iOS Safari) ---------- */
 const FMT_1D = ['ean_13', 'ean_8', 'upc_a', 'code_128', 'code_39'];
-const formatsOf = t => t === 'scan' ? FMT_1D.concat(['qr_code']) : FMT_1D;   // QR chỉ dùng khi quét vận đơn
+const formatsOf = t => t === 'setup' ? ['qr_code'] : t === 'scan' ? FMT_1D.concat(['qr_code']) : FMT_1D;   // QR chỉ dùng khi quét vận đơn và quét mã cài đặt
 const BD_CACHE = {};
 async function getDetector(target) {
   const key = formatsOf(target).join(',');
@@ -411,13 +490,13 @@ async function getDetector(target) {
     new Promise((_, rej) => setTimeout(() => rej(new Error('Chưa tải được thư viện đọc mã, kiểm tra mạng rồi thử lại')), 20000))]);
   return (BD_CACHE[key] = new BD({ formats: formatsOf(target) }));
 }
-function onCode(target, text) { buzz(); target === 'scan' ? lookup(text) : target === 'quick' ? quickFind(text) : verify(text); }
+function onCode(target, text) { buzz(); target === 'setup' ? onSetupCode(text) : target === 'scan' ? lookup(text) : target === 'quick' ? quickFind(text) : verify(text); }
 
 let CAM = null;
 async function stopCam() {
   if (CAM) { CAM.stop = true; clearTimeout(CAM.timer); if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); CAM = null; }
   document.querySelectorAll('.reader').forEach(r => { r.classList.add('hidden'); r.textContent = ''; });
-  document.querySelectorAll('[data-cam]').forEach(b => b.textContent = b.dataset.cam === 'verify' ? '📷 Camera' : '📷 Bật camera quét');
+  document.querySelectorAll('[data-cam]').forEach(b => b.textContent = b.dataset.label || (b.dataset.cam === 'verify' ? '📷 Camera' : '📷 Bật camera quét'));
 }
 const camLabel = d => (d.label || '').toLowerCase();
 const isBack = d => !/front|trước|facetime/.test(camLabel(d));
@@ -957,7 +1036,13 @@ $('code').addEventListener('keydown', e => { if (e.key === 'Enter') lookup($('co
 
 fillSettings();
 renderTabs(); only(MODE === 'quick' ? 'stepQuick' : 'stepScan');
-if (store.get('api') && store.get('token')) loadMeta().catch(e => msg(esc(e.message)));
+const BOOT_SETUP = location.hash.indexOf('#caidat=') === 0 ? { cfg: parseSetup(location.hash) } : null;
+if (BOOT_SETUP) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+if (BOOT_SETUP && BOOT_SETUP.cfg) applySetup(BOOT_SETUP.cfg, false);
+else {
+  if (BOOT_SETUP) msg('Link cài đặt không hợp lệ hoặc bị cắt mất một phần. Xin lại mã QR từ quản lý.');
+  if (store.get('api') && store.get('token')) loadMeta().catch(e => msg(esc(e.message)));
+}
 </script>
 </body>
 </html>
