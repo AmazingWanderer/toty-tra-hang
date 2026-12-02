@@ -47,6 +47,11 @@
   .camwrap video { width:100%; height:100%; object-fit:cover; display:block; }
   .camframe { position:absolute; left:6%; top:22%; width:88%; height:56%; border:3px solid rgba(255,255,255,.9); border-radius:10px; box-shadow:0 0 0 2000px rgba(0,0,0,.35); pointer-events:none; }
   .camstate { position:absolute; left:0; right:0; bottom:0; padding:8px 10px; background:rgba(0,0,0,.55); color:#fff; font-size:13px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .gcard { border:1px solid var(--line); border-radius:10px; padding:6px; background:#fff; text-align:center; cursor:pointer; font:inherit; color:var(--ink); }
+  .gcard img { width:100%; aspect-ratio:1/1; object-fit:contain; background:#fafaf9; border-radius:6px; }
+  .gcard b { display:block; font-size:16px; } .gcard span { display:block; font-size:12px; color:var(--mute); line-height:1.25; max-height:3.8em; overflow:hidden; }
+  .noimg { width:100%; aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; background:#f5f5f4; color:var(--mute); font-size:12px; border-radius:6px; }
   table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:4px 0; } td:last-child { text-align:right; font-weight:600; }
 </style>
 </head>
@@ -62,6 +67,10 @@
     <input type="text" id="api" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
     <label>Mã TOKEN</label>
     <input type="password" id="token" autocomplete="off">
+    <label>Link nhận diện (hàng không tem) – địa chỉ /exec của script cào ảnh</label>
+    <input type="text" id="ndUrl" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+    <label>Khóa nhận diện (NHANDIEN_KEY)</label>
+    <input type="password" id="ndKey" autocomplete="off">
     <div class="row" style="margin-top:10px"><button id="saveCfg">Lưu</button></div>
     <div class="msg" id="cfgMsg"></div>
   </details>
@@ -85,6 +94,22 @@
 
     <div class="msg" id="ocrState"></div>
     <img id="preview" class="hide" alt="Ảnh vừa chụp">
+  </div>
+
+  <div class="card">
+    <h2>Hàng không có tem</h2>
+    <label class="btn big" for="camNo" style="background:#7c2d12">📦 Chụp hộp, mô hình hoặc linh kiện</label>
+    <input class="hide" type="file" id="camNo" accept="image/*" capture="environment">
+    <div style="height:8px"></div>
+    <label class="btn ghost big" for="pickNo" style="font-size:15px;padding:11px">Chọn ảnh có sẵn</label>
+    <input class="hide" type="file" id="pickNo" accept="image/*">
+    <div class="msg">Ưu tiên chụp mặt có chữ: mặt trước hộp, tờ hướng dẫn. Không có chữ thì chụp rõ món đồ. Đừng để vận đơn hay thông tin khách lọt vào ảnh.</div>
+  </div>
+
+  <div class="card hide" id="ndSteps">
+    <h2>Nhận diện hàng không tem</h2>
+    <div class="step"><b>Số in trên bao bì</b><span id="nNum" class="wait">…</span></div>
+    <div class="step"><b>Máy nhìn ảnh</b><span id="nAi" class="wait">…</span></div>
   </div>
 
   <div class="card hide" id="steps">
@@ -139,10 +164,14 @@ const secs = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' giây';
 /* ---------- kết nối: dùng chung Link API và TOKEN đã lưu của app Kiểm hàng trả ---------- */
 $('api').value = store.get('toty_rt_api');
 $('token').value = store.get('toty_rt_token');
+$('ndUrl').value = store.get('toty_nd_url');
+$('ndKey').value = store.get('toty_nd_key');
 if (!$('api').value || !$('token').value) $('settings').open = true;
 $('saveCfg').onclick = async () => {
   store.set('toty_rt_api', $('api').value.trim());
   store.set('toty_rt_token', $('token').value.trim());
+  store.set('toty_nd_url', $('ndUrl').value.trim());
+  store.set('toty_nd_key', $('ndKey').value.trim());
   $('cfgMsg').textContent = 'Đang thử kết nối…';
   try { await findSku('LT01'); $('cfgMsg').textContent = 'Kết nối thành công.'; $('settings').open = false; }
   catch (e) { $('cfgMsg').textContent = 'Chưa kết nối được: ' + e.message; }
@@ -274,7 +303,7 @@ async function run(file) {
   if (!file) return;
   await stopLive();
   CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', judged: false };
-  $('steps').classList.remove('hide');
+  $('steps').classList.remove('hide'); $('ndSteps').classList.add('hide');
   $('result').classList.add('hide'); $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
   setStep('sBar', 'wait', 'Đang đọc…'); setStep('sCode', 'wait', 'Đang chờ…'); setStep('sName', 'wait', 'Chỉ dùng khi không đọc ra mã');
   if (PREVIEW_URL) URL.revokeObjectURL(PREVIEW_URL);
@@ -494,18 +523,151 @@ $('btnLive').onclick = startLive;
 $('btnLiveStop').onclick = stopLive;
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); });
 
+/* ---------- hàng không tem ----------
+   Bậc 1: đọc số in trên bao bì (mã model của nhà sản xuất) rồi tra bằng lệnh findSku có sẵn. Miễn phí, chạy trên máy.
+   Bậc 2: gửi ảnh đã thu nhỏ sang cổng nhận diện (Gemini mô tả ảnh, script chấm điểm ra vài mã kèm ảnh).
+   Bậc 3: hiện cả nhóm theo dòng sản phẩm để chọn bằng mắt. */
+function numberCandidates(text) {
+  const out = [];
+  const add = v => { if (out.indexOf(v) < 0) out.push(v); };
+  const t = String(text).toUpperCase();
+  (t.match(/(^|[^0-9A-Z])\d{4}-\d{1,2}(?![0-9])/g) || []).forEach(m => add(m.replace(/^[^0-9]/, '')));   // 1906-03
+  (t.match(/(^|[^0-9])\d{5}(?![0-9])/g) || []).forEach(m => add(m.replace(/^[^0-9]/, '')));                 // 73652
+  codeCandidates(text).forEach(add);                                                                        // mã TOTY nếu còn sót trên hộp
+  return out.slice(0, 8);
+}
+async function ndPost(o) {
+  const url = store.get('toty_nd_url'), key = store.get('toty_nd_key');
+  if (!url || !key) throw new Error('Chưa nhập Link nhận diện và Khóa nhận diện trong Cài đặt');
+  o.k = key;
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(o) });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+function smallJpeg(canvas, long) {
+  const k = Math.min(1, long / Math.max(canvas.width, canvas.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(canvas.width * k); c.height = Math.round(canvas.height * k);
+  c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82).split(',')[1];
+}
+function gridHtml(list) {
+  return '<div class="grid">' + list.map(p => '<button class="gcard" data-sku="' + esc(p.sku) + '">' +
+    (p.img ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(p.img) + '" alt="">' : '<div class="noimg">chưa có ảnh</div>') +
+    '<b>' + esc(p.sku) + '</b><span>' + esc(p.ten) + '</span></button>').join('') + '</div>';
+}
+function bindPick(method) {
+  $('resBody').querySelectorAll('.gcard').forEach(b => { b.onclick = () => record('notag', b.dataset.sku, method); });
+}
+async function showGroup(group) {
+  $('resTitle').textContent = 'Cả nhóm ' + group.ip + ': bấm vào sản phẩm đúng';
+  $('resBody').innerHTML = '<div class="msg">Đang tải danh sách…</div>';
+  try {
+    const g = await ndPost({ a: 'nhom', ip: group.ip });
+    $('resBody').innerHTML = '<input type="text" id="gFilter" placeholder="Gõ để lọc theo tên (ví dụ: optimus)" autocomplete="off">' +
+      '<div class="msg">' + g.total + ' mã' + (g.total > g.list.length ? ', đang hiện ' + g.list.length + ' mã đầu' : '') + '. Mã có ảnh xếp trước.</div>' + gridHtml(g.list) +
+      '<button class="bad sug" id="gNone">Không có sản phẩm đúng</button>';
+    bindPick('lưới ảnh');
+    $('gNone').onclick = () => record('wrong', '', 'lưới ảnh');
+    $('gFilter').oninput = e => {
+      const q = e.target.value.trim().toLowerCase();
+      $('resBody').querySelectorAll('.gcard').forEach(b => { b.classList.toggle('hide', !!q && b.textContent.toLowerCase().indexOf(q) < 0); });
+    };
+  } catch (e) { $('resBody').innerHTML = '<div class="msg fail">' + esc(e.message) + '</div>'; }
+}
+async function runNoTag(file) {
+  if (!file) return;
+  await stopLive();
+  CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', notag: true, method: '', ai: '', judged: false };
+  const me = CUR;
+  $('steps').classList.add('hide'); $('ndSteps').classList.remove('hide');
+  $('result').classList.add('hide'); $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
+  setStep('nNum', 'wait', 'Đang đọc chữ…'); setStep('nAi', 'wait', 'Chỉ dùng khi không đọc ra số');
+  if (PREVIEW_URL) URL.revokeObjectURL(PREVIEW_URL);
+  PREVIEW_URL = URL.createObjectURL(file);
+  $('preview').src = PREVIEW_URL; $('preview').classList.remove('hide');
+  let canvas;
+  try { canvas = await toCanvas(file, SIZE_FAST); } catch (e) { setStep('nNum', 'fail', e.message); return; }
+
+  // bậc 1: số in trên bao bì
+  const t1 = Date.now();
+  let exact = [];
+  try {
+    const w = await ocrWorker();
+    await w.setParameters({ tessedit_pageseg_mode: '11' });
+    me.text = (await w.recognize(canvas)).data.text || '';
+    $('raw').textContent = me.text || '(không đọc được chữ nào)';
+    const nums = numberCandidates(me.text);
+    const res = await Promise.all(nums.map(n => findSku(n).then(r => r.exact || null).catch(() => null)));
+    exact = res.filter(Boolean).filter((p, i, a) => a.findIndex(x => x.sku === p.sku) === i);
+    if (exact.length) setStep('nNum', 'good', exact.map(p => p.sku).join(', ') + ' (' + secs(Date.now() - t1) + ')');
+    else setStep('nNum', 'fail', (nums.length ? 'Thấy ' + nums.join(', ') + ' nhưng không khớp mã nào' : 'Không thấy số nào') + ' (' + secs(Date.now() - t1) + ')');
+  } catch (e) { setStep('nNum', 'fail', e.message); }
+  if (me !== CUR) return;
+  $('result').classList.remove('hide');
+  if (exact.length === 1) {
+    me.final = exact[0].sku; me.method = 'số in trên bao bì';
+    setStep('nAi', 'wait', 'Không cần dùng');
+    $('resTitle').textContent = 'Sản phẩm nhận ra (theo số in trên bao bì)';
+    $('resBody').innerHTML = prodHtml(exact[0]);
+    $('judge').classList.remove('hide');
+    return;
+  }
+  if (exact.length > 1) {
+    setStep('nAi', 'wait', 'Không cần dùng');
+    $('resTitle').textContent = 'Số trên bao bì khớp nhiều mã, bấm vào sản phẩm đúng:';
+    $('resBody').innerHTML = exact.map(p => '<button class="ghost sug" data-sku="' + esc(p.sku) + '">' + prodHtml(p) + '</button>').join('');
+    $('resBody').querySelectorAll('button').forEach(b => { b.onclick = () => record('notag', b.dataset.sku, 'số in trên bao bì'); });
+    return;
+  }
+
+  // bậc 2: máy nhìn ảnh
+  const t2 = Date.now();
+  setStep('nAi', 'wait', 'Đang gửi ảnh cho máy nhận diện…');
+  $('resTitle').textContent = 'Đang nhận diện…'; $('resBody').innerHTML = '';
+  let r;
+  try { r = await ndPost({ a: 'nhandien', mime: 'image/jpeg', img: smallJpeg(canvas, 1280), hint: me.text.slice(0, 600) }); }
+  catch (e) {
+    setStep('nAi', 'fail', e.message);
+    $('resTitle').textContent = 'Chưa nhận diện được';
+    $('resBody').innerHTML = '<div class="msg">' + esc(e.message) + '</div><div class="row" style="margin-top:10px"><button class="ghost" id="btnMiss">Ghi nhận lượt hỏng</button></div>';
+    $('btnMiss').onclick = () => record('miss', '', 'không ra');
+    return;
+  }
+  if (me !== CUR) return;
+  const ai = r.ai || {};
+  me.ai = [ai.kind, ai.brand, ai.ip, ai.series, ai.character, (ai.numbers || []).join(' ')].filter(Boolean).join(' · ');
+  setStep('nAi', r.cands.length ? 'good' : 'warnc', (me.ai || 'không nhận ra gì') + ' (' + secs(Date.now() - t2) + ')');
+  let html = '';
+  if (r.cands.length) {
+    $('resTitle').textContent = 'Máy gợi ý ' + r.cands.length + ' mã, bấm vào sản phẩm đúng:';
+    html += gridHtml(r.cands);
+  } else $('resTitle').textContent = r.group ? 'Chỉ nhận ra dòng ' + r.group.ip + '. Mở cả nhóm để chọn:' : 'Máy không nhận ra sản phẩm';
+  if (r.group) html += '<button class="sug" id="gOpen" style="text-align:center">Xem cả nhóm ' + esc(r.group.ip) + ' (' + r.group.count + ' mã)</button>';
+  html += '<button class="bad sug" id="gNone" style="text-align:center">Không có sản phẩm đúng</button>';
+  $('resBody').innerHTML = html;
+  bindPick('máy gợi ý');
+  if (r.group) $('gOpen').onclick = () => showGroup(r.group);
+  $('gNone').onclick = () => record('wrong', '', 'máy gợi ý');
+}
+$('camNo').onchange = e => { runNoTag(e.target.files[0]); e.target.value = ''; };
+$('pickNo').onchange = e => { runNoTag(e.target.files[0]); e.target.value = ''; };
+
 $('cam').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
 $('pick').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
 
 /* ---------- số liệu thử: chỉ lưu trên máy này ---------- */
 const LOG_KEY = 'toty_thutem_log';
 const logs = () => { try { return JSON.parse(store.get(LOG_KEY) || '[]'); } catch (e) { return []; } };
-function record(verdict, trueSku) {
+function record(verdict, trueSku, method) {
   if (!CUR || CUR.judged) return;
   CUR.judged = true;
+  if (method) CUR.method = method;
+  if (CUR.notag && verdict === 'notag') CUR.final = String(trueSku || '');
   const l = logs();
-  l.push({ t: new Date().toISOString().slice(0, 16), v: verdict, bar: CUR.bar, barSku: CUR.barSku, code: CUR.code, name: CUR.nameTop, final: CUR.final, pass: CUR.pass || '', live: CUR.live ? 1 : 0, ms: CUR.ms || 0,
-           true: String(trueSku || '').toUpperCase(), text: verdict === 'right' ? '' : CUR.text.slice(0, 600) });
+  l.push({ t: new Date().toISOString().slice(0, 16), v: verdict, bar: CUR.bar, barSku: CUR.barSku, code: CUR.code, name: CUR.nameTop, final: CUR.final, pass: CUR.pass || '', live: CUR.live ? 1 : 0, ms: CUR.ms || 0, notag: CUR.notag ? 1 : 0, method: CUR.method || '', ai: CUR.ai || '',
+           true: String(trueSku || '').toUpperCase(), text: (verdict === 'right' && !CUR.notag) ? '' : CUR.text.slice(0, 600) });
   store.set(LOG_KEY, JSON.stringify(l.slice(-200)));
   $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
   $('resBody').insertAdjacentHTML('beforeend', '<div class="msg good">Đã ghi nhận. Chụp tem tiếp theo.</div>');
@@ -514,7 +676,7 @@ function record(verdict, trueSku) {
   if (CUR.live && verdict !== 'miss') { JUST = { bar: CUR.bar, sku: CUR.final, until: Date.now() + 6000 }; }
   if (CUR.live && verdict !== 'miss') setTimeout(() => { if (!LIVE) startLive(); }, 700);   // giữ nhịp: xác nhận xong là quét tiếp
 }
-$('btnRight').onclick = () => record('right', CUR.final);
+$('btnRight').onclick = () => CUR.notag ? record('notag', CUR.final) : record('right', CUR.final);
 $('btnWrong').onclick = () => { $('judge').classList.add('hide'); $('wrongBox').classList.remove('hide'); $('trueSku').value = ''; };
 $('btnWrongSave').onclick = () => record('wrong', $('trueSku').value.trim());
 
@@ -523,22 +685,27 @@ function liveAvg() {
   return l.length ? secs(l.reduce((a, x) => a + x.ms, 0) / l.length) + ' (' + l.length + ' lượt)' : 'chưa có';
 }
 function summary() {
-  const l = logs(), n = l.length;
+  const all = logs(), l = all.filter(x => !x.notag), n = l.length;
   const pct = k => n ? ' (' + Math.round(100 * k / n) + '%)' : '';
   const right = l.filter(x => x.v === 'right').length, byName = l.filter(x => x.v === 'name').length;
   const bar = l.filter(x => x.barSku).length, code = l.filter(x => x.code).length;
   const onlyCode = l.filter(x => x.v === 'right' && !x.barSku && x.code).length;
-  return [['Số tem đã thử', n], ['Barcode ra mã', bar + pct(bar)], ['Chữ trên tem ra mã', code + pct(code)],
-          ['  trong đó phải đọc cỡ lớn', l.filter(x => x.code && x.pass && x.pass !== 'cỡ thường').length],
+  const nt = all.filter(x => x.notag), m = nt.length;
+  const by = k => nt.filter(x => x.v === 'notag' && x.method === k).length;
+  return [['CÓ TEM – số tem đã thử', n], ['Barcode ra mã', bar + pct(bar)], ['Chữ trên tem ra mã', code + pct(code)],
+          ['  trong đó phải đọc cỡ lớn', l.filter(x => x.code && x.pass && x.pass !== 'cỡ thường' && x.pass !== 'quét trực tiếp').length],
           ['Kết quả đúng', right + pct(right)],
-          ['Quét trực tiếp: thời gian trung bình', liveAvg()], ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
-          ['Phải chọn theo tên', byName], ['Sai hoặc không nhận ra', n - right - byName]];
+          ['Quét trực tiếp: thời gian trung bình', liveAvg()],
+          ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
+          ['Phải chọn theo tên', byName], ['Sai hoặc không nhận ra', n - right - byName],
+          ['KHÔNG TEM – số món đã thử', m], ['Ra nhờ số in trên bao bì', by('số in trên bao bì')], ['Ra nhờ máy gợi ý', by('máy gợi ý')],
+          ['Phải dò trong lưới ảnh', by('lưới ảnh')], ['Không ra', nt.filter(x => x.v !== 'notag').length]];
 }
 function renderTally() { $('tally').innerHTML = summary().map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>').join(''); }
 $('btnCopy').onclick = async () => {
-  const bad = logs().filter(x => x.v !== 'right');
+  const bad = logs().filter(x => x.v !== 'right' || x.notag);
   const txt = summary().map(r => r[0] + ': ' + r[1]).join('\n') + '\n\n' +
-    bad.map(x => '--- ' + x.t + ' | ' + x.v + ' | barcode ' + (x.bar || '-') + ' | máy ra ' + (x.final || x.name || '-') + ' | đúng là ' + (x.true || '?') + '\n' + x.text).join('\n');
+    bad.map(x => '--- ' + x.t + ' | ' + x.v + (x.notag ? ' | KHÔNG TEM | cách: ' + (x.method || '-') + ' | máy thấy: ' + (x.ai || '-') : '') + ' | barcode ' + (x.bar || '-') + ' | máy ra ' + (x.final || x.name || '-') + ' | đúng là ' + (x.true || '?') + '\n' + x.text).join('\n');
   try { await navigator.clipboard.writeText(txt); $('tallyMsg').textContent = 'Đã chép. Dán vào tin nhắn để gửi.'; }
   catch (e) { $('raw').textContent = txt; $('tallyMsg').textContent = 'Không chép tự động được. Số liệu nằm ở ô "Chữ máy đọc được" bên dưới, bấm giữ để chép.'; }
 };
