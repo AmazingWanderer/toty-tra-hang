@@ -43,6 +43,10 @@
   .sug { display:block; width:100%; text-align:left; margin-top:8px; font-weight:500; }
   .msg { font-size:13px; color:var(--mute); margin-top:8px; }
   pre { white-space:pre-wrap; word-break:break-word; font-size:12px; background:#fafaf9; border:1px solid var(--line); border-radius:8px; padding:8px; max-height:220px; overflow:auto; }
+  .camwrap { position:relative; width:100%; aspect-ratio:3/4; max-height:62vh; background:#000; border-radius:10px; overflow:hidden; margin-top:10px; }
+  .camwrap video { width:100%; height:100%; object-fit:cover; display:block; }
+  .camframe { position:absolute; left:6%; top:22%; width:88%; height:56%; border:3px solid rgba(255,255,255,.9); border-radius:10px; box-shadow:0 0 0 2000px rgba(0,0,0,.35); pointer-events:none; }
+  .camstate { position:absolute; left:0; right:0; bottom:0; padding:8px 10px; background:rgba(0,0,0,.55); color:#fff; font-size:13px; }
   table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:4px 0; } td:last-child { text-align:right; font-weight:600; }
 </style>
 </head>
@@ -63,12 +67,22 @@
   </details>
 
   <div class="card">
-    <label class="btn big" for="cam">📷 Chụp tem</label>
+    <button class="big" id="btnLive">🎥 Quét trực tiếp</button>
+    <div id="liveBox" class="hide">
+      <div class="camwrap"><video id="liveVideo" playsinline muted autoplay></video><div class="camframe"></div><div class="camstate" id="liveState">Đang mở camera…</div></div>
+      <div class="row" style="margin-top:8px">
+        <button class="ghost" id="btnTorch">🔦 Đèn</button>
+        <button class="ghost" id="btnLiveStop">✕ Dừng</button>
+      </div>
+    </div>
+    <div class="msg">Đưa tem vào trong khung và giữ yên. Thấy barcode là nhận ngay; barcode hỏng thì máy tự đọc mã in trên tem.</div>
+    <div style="height:10px"></div>
+    <label class="btn ghost big" for="cam" style="font-size:15px;padding:11px">📷 Chụp ảnh tem (khi quét trực tiếp không ra)</label>
     <input class="hide" type="file" id="cam" accept="image/*" capture="environment">
     <div style="height:8px"></div>
     <label class="btn ghost big" for="pick" style="font-size:15px;padding:11px">Chọn ảnh có sẵn</label>
     <input class="hide" type="file" id="pick" accept="image/*">
-    <div class="msg">Chụp sao cho tem chiếm phần lớn khung hình, đủ sáng, không lóa. Tem nằm ngang hay dọc đều được.</div>
+
     <div class="msg" id="ocrState"></div>
     <img id="preview" class="hide" alt="Ảnh vừa chụp">
   </div>
@@ -217,7 +231,9 @@ function codeCandidates(text) {
   });
   const reAny = /(^|[^A-Z0-9])([A-Z]{2}\d{2})(?![A-Z0-9])/g;                                   // mọi cụm đúng dạng
   while ((m = reAny.exec(up))) add(m[2], 1);
-  return Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, 6);
+  const list = Object.keys(score).sort((a, b) => score[b] - score[a]).slice(0, 6);
+  list.score = score;
+  return list;
 }
 async function verifyCodes(cands) {
   const res = await Promise.all(cands.map(c => findSku(c).then(r => (r.exact && String(r.exact.sku).toUpperCase() === c) ? r.exact : null).catch(() => null)));
@@ -256,6 +272,7 @@ let CUR = null;   // lượt thử đang hiển thị
 let PREVIEW_URL = '';
 async function run(file) {
   if (!file) return;
+  await stopLive();
   CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', judged: false };
   $('steps').classList.remove('hide');
   $('result').classList.add('hide'); $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
@@ -319,7 +336,11 @@ async function run(file) {
   } catch (e) { setStep('sCode', 'fail', e.message); }
   if (me !== CUR) return;
 
-  // kết luận
+  conclude(me, barProd, codeProd, nameRes);
+}
+
+/* ---------- kết luận: dùng chung cho chụp ảnh và quét trực tiếp ---------- */
+function conclude(me, barProd, codeProd, nameRes) {
   $('result').classList.remove('hide');
   const final = barProd || codeProd;
   if (final) {
@@ -343,6 +364,136 @@ async function run(file) {
     $('btnMiss').onclick = () => record('miss', '');
   }
 }
+
+/* ---------- quét trực tiếp: giơ camera lên là tự nhận ----------
+   Hai vòng chạy song song trên cùng luồng video:
+   - barcode: dò liên tục, nhận khi cùng một mã xuất hiện ở 2 khung hình liên tiếp;
+   - đọc chữ: cắt đúng vùng trong khung ngắm, đọc lặp lại. Nhận ngay khi mã xuất hiện ở 2 chỗ trên tem
+     (cuối dòng tên + sau "Item no."), còn lại phải ra cùng một mã ở 2 lần đọc để tránh đọc nhầm một chữ số. */
+let LIVE = null;
+let JUST = { bar: '', sku: '', until: 0 };   // tem vừa xác nhận: bỏ qua vài giây để không nhận lại chính nó khi còn nằm trong khung
+const justDone = v => !!v && Date.now() < JUST.until && (v === JUST.bar || v === JUST.sku);
+const FRAME = { x: 0.06, y: 0.22, w: 0.88, h: 0.56 };   // khớp với .camframe trong CSS
+function frameCanvas(video, outW) {
+  const vw = video.videoWidth, vh = video.videoHeight, cw = video.clientWidth || vw, ch = video.clientHeight || vh;
+  const k = Math.max(cw / vw, ch / vh);                  // object-fit: cover
+  const visW = cw / k, visH = ch / k, offX = (vw - visW) / 2, offY = (vh - visH) / 2;
+  const sx = offX + FRAME.x * visW, sy = offY + FRAME.y * visH, sw = FRAME.w * visW, sh = FRAME.h * visH;
+  const c = document.createElement('canvas');
+  c.width = outW; c.height = Math.round(outW * sh / sw);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c;
+}
+async function stopLive() {
+  if (!LIVE) return;
+  const st = LIVE; LIVE = null; st.stop = true; clearTimeout(st.timer);
+  if (st.stream) st.stream.getTracks().forEach(t => t.stop());
+  $('liveVideo').srcObject = null;
+  $('liveBox').classList.add('hide'); $('btnLive').classList.remove('hide');
+}
+async function startLive() {
+  if (LIVE) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('ocrState').textContent = 'Trình duyệt không cho dùng camera trực tiếp. Dùng nút Chụp ảnh tem.'; return; }
+  const st = { stop: false, stream: null, track: null, torch: false, t0: Date.now(), seen: {}, known: {}, lastBar: '', badBar: '' };
+  LIVE = st;
+  CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', live: true, ms: 0, judged: false };
+  const me = CUR;
+  $('result').classList.add('hide'); $('steps').classList.add('hide'); $('preview').classList.add('hide');
+  $('btnLive').classList.add('hide'); $('liveBox').classList.remove('hide');
+  const say = t => { if (LIVE === st) $('liveState').textContent = t; };
+  say('Đang mở camera…');
+  const video = $('liveVideo');
+  try {
+    st.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+    if (LIVE !== st) { st.stream.getTracks().forEach(t => t.stop()); return; }
+    st.track = st.stream.getVideoTracks()[0];
+    video.srcObject = st.stream;
+    try { await video.play(); } catch (e) {}
+    const caps = (st.track.getCapabilities && st.track.getCapabilities()) || {};
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) { try { await st.track.applyConstraints({ advanced: [{ zoom: Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.8)) }] }); } catch (e) {} }
+    $('btnTorch').classList.toggle('hide', !caps.torch);
+    $('btnTorch').onclick = async () => { try { await st.track.applyConstraints({ advanced: [{ torch: !st.torch }] }); st.torch = !st.torch; } catch (e) {} };
+  } catch (e) {
+    await stopLive();
+    $('ocrState').textContent = 'Không mở được camera: ' + (e.message || e) + '. Cấp quyền camera cho trang, hoặc dùng nút Chụp ảnh tem.';
+    return;
+  }
+  st.t0 = Date.now();
+  say('Đưa tem vào khung…');
+
+  const finish = async (barProd, codeProd) => {
+    if (LIVE !== st) return;
+    me.ms = Date.now() - st.t0;
+    await stopLive();
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+    $('steps').classList.remove('hide');
+    setStep('sBar', barProd ? 'good' : 'wait', barProd ? me.bar + ' → ' + barProd.sku + ' (' + secs(me.ms) + ')' : (st.badBar ? st.badBar + ': đọc được nhưng không có trong data' : 'Chưa đọc được trước khi có kết quả'));
+    setStep('sCode', codeProd ? 'good' : 'wait', codeProd ? codeProd.sku + ' [quét trực tiếp] (' + secs(me.ms) + ')' : 'Chưa cần dùng');
+    setStep('sName', 'wait', 'Không dùng khi quét trực tiếp');
+    $('raw').textContent = me.text || '(nhận bằng barcode, chưa cần đọc chữ)';
+    if (barProd) me.barSku = barProd.sku;
+    if (codeProd) { me.code = codeProd.sku; me.pass = 'quét trực tiếp'; }
+    conclude(me, barProd, codeProd, null);
+  };
+
+  // vòng 1: barcode
+  (async () => {
+    let det;
+    try { const BD = await window.__BDReady; det = new BD({ formats: FMT_1D }); } catch (e) { return; }
+    const tick = async () => {
+      if (st.stop || LIVE !== st) return;
+      if (video.readyState >= 2) {
+        try {
+          const vals = (await det.detect(video)).map(x => String(x.rawValue || '').trim()).filter(v => /^\d{8,14}$/.test(v));
+          const hit = vals.find(v => v === st.lastBar);
+          st.lastBar = vals[0] || '';
+          if (hit && justDone(hit)) say('Đã ghi mã này rồi. Đưa tem khác vào khung.');
+          else if (hit && hit !== st.badBar && !st.stop && LIVE === st) {
+            say('Thấy barcode ' + hit + ', đang tra…');
+            const r = await findSku(hit).catch(() => null);
+            if (r && r.exact) { me.bar = hit; return finish(r.exact, null); }
+            st.badBar = hit;
+          }
+        } catch (e) {}
+      }
+      st.timer = setTimeout(tick, 150);
+    };
+    tick();
+  })();
+
+  // vòng 2: đọc chữ trong khung ngắm
+  (async () => {
+    let w;
+    try { w = await ocrWorker(); await w.setParameters({ tessedit_pageseg_mode: '11' }); } catch (e) { return; }
+    let rounds = 0;
+    while (!st.stop && LIVE === st) {
+      if (video.readyState < 2 || !video.videoWidth) { await new Promise(r => setTimeout(r, 200)); continue; }
+      const cv = frameCanvas(video, 1600);
+      let txt = '';
+      try { txt = (await w.recognize(cv)).data.text || ''; } catch (e) {}
+      cv.width = cv.height = 0;
+      if (st.stop || LIVE !== st) return;
+      rounds++;
+      me.text = txt;
+      const cands = codeCandidates(txt);
+      for (const c of cands.slice(0, 4)) {
+        if (!(c in st.known)) { const r = await findSku(c).catch(() => null); st.known[c] = (r && r.exact && String(r.exact.sku).toUpperCase() === c) ? r.exact : null; }
+        if (st.stop || LIVE !== st) return;
+        if (!st.known[c] || justDone(c)) continue;
+        st.seen[c] = (st.seen[c] || 0) + 1;
+        if (cands.score[c] >= 6 || st.seen[c] >= 2) return finish(null, st.known[c]);
+        break;   // chỉ tính ứng viên hợp lệ đứng đầu của mỗi lần đọc
+      }
+      const top = Object.keys(st.seen).sort((a, b) => st.seen[b] - st.seen[a])[0];
+      say(top ? 'Thấy ' + top + ', giữ yên để chắc chắn…' : rounds < 4 ? 'Đang đọc chữ trên tem…' : 'Chưa đọc ra. Đưa tem gần hơn, tránh lóa, hoặc bấm Dừng rồi chụp ảnh.');
+    }
+  })();
+}
+$('btnLive').onclick = startLive;
+$('btnLiveStop').onclick = stopLive;
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); });
+
 $('cam').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
 $('pick').onchange = e => { run(e.target.files[0]); e.target.value = ''; };
 
@@ -353,18 +504,24 @@ function record(verdict, trueSku) {
   if (!CUR || CUR.judged) return;
   CUR.judged = true;
   const l = logs();
-  l.push({ t: new Date().toISOString().slice(0, 16), v: verdict, bar: CUR.bar, barSku: CUR.barSku, code: CUR.code, name: CUR.nameTop, final: CUR.final, pass: CUR.pass || '',
+  l.push({ t: new Date().toISOString().slice(0, 16), v: verdict, bar: CUR.bar, barSku: CUR.barSku, code: CUR.code, name: CUR.nameTop, final: CUR.final, pass: CUR.pass || '', live: CUR.live ? 1 : 0, ms: CUR.ms || 0,
            true: String(trueSku || '').toUpperCase(), text: verdict === 'right' ? '' : CUR.text.slice(0, 600) });
   store.set(LOG_KEY, JSON.stringify(l.slice(-200)));
   $('judge').classList.add('hide'); $('wrongBox').classList.add('hide');
   $('resBody').insertAdjacentHTML('beforeend', '<div class="msg good">Đã ghi nhận. Chụp tem tiếp theo.</div>');
   $('resBody').querySelectorAll('button').forEach(b => { b.disabled = true; });
   renderTally();
+  if (CUR.live && verdict !== 'miss') { JUST = { bar: CUR.bar, sku: CUR.final, until: Date.now() + 6000 }; }
+  if (CUR.live && verdict !== 'miss') setTimeout(() => { if (!LIVE) startLive(); }, 700);   // giữ nhịp: xác nhận xong là quét tiếp
 }
 $('btnRight').onclick = () => record('right', CUR.final);
 $('btnWrong').onclick = () => { $('judge').classList.add('hide'); $('wrongBox').classList.remove('hide'); $('trueSku').value = ''; };
 $('btnWrongSave').onclick = () => record('wrong', $('trueSku').value.trim());
 
+function liveAvg() {
+  const l = logs().filter(x => x.live && x.ms && x.v === 'right');
+  return l.length ? secs(l.reduce((a, x) => a + x.ms, 0) / l.length) + ' (' + l.length + ' lượt)' : 'chưa có';
+}
 function summary() {
   const l = logs(), n = l.length;
   const pct = k => n ? ' (' + Math.round(100 * k / n) + '%)' : '';
@@ -373,7 +530,8 @@ function summary() {
   const onlyCode = l.filter(x => x.v === 'right' && !x.barSku && x.code).length;
   return [['Số tem đã thử', n], ['Barcode ra mã', bar + pct(bar)], ['Chữ trên tem ra mã', code + pct(code)],
           ['  trong đó phải đọc cỡ lớn', l.filter(x => x.code && x.pass && x.pass !== 'cỡ thường').length],
-          ['Kết quả đúng', right + pct(right)], ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
+          ['Kết quả đúng', right + pct(right)],
+          ['Quét trực tiếp: thời gian trung bình', liveAvg()], ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
           ['Phải chọn theo tên', byName], ['Sai hoặc không nhận ra', n - right - byName]];
 }
 function renderTally() { $('tally').innerHTML = summary().map(r => '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td></tr>').join(''); }
