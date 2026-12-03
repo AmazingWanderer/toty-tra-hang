@@ -47,6 +47,10 @@
   .camwrap video { width:100%; height:100%; object-fit:cover; display:block; }
   .camframe { position:absolute; left:6%; top:22%; width:88%; height:56%; border:3px solid rgba(255,255,255,.9); border-radius:10px; box-shadow:0 0 0 2000px rgba(0,0,0,.35); pointer-events:none; }
   .camstate { position:absolute; left:0; right:0; bottom:0; padding:8px 10px; background:rgba(0,0,0,.55); color:#fff; font-size:13px; }
+  .hitbar { margin-top:8px; border:2px solid var(--line); border-radius:10px; padding:10px; min-height:64px; background:#fff; }
+  .hitbar.okb { border-color:var(--ok); background:#f0fdf4; } .hitbar.askb { border-color:var(--warn); background:#fefce8; }
+  .hrow { display:flex; gap:8px; overflow-x:auto; padding-bottom:4px; } .hrow .gcard { flex:0 0 118px; }
+  .chk { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--mute); margin-top:6px; } .chk input { width:18px; height:18px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
   .gcard { border:1px solid var(--line); border-radius:10px; padding:6px; background:#fff; text-align:center; cursor:pointer; font:inherit; color:var(--ink); }
   .gcard img { width:100%; aspect-ratio:1/1; object-fit:contain; background:#fafaf9; border-radius:6px; }
@@ -76,17 +80,21 @@
   </details>
 
   <div class="card">
-    <button class="big" id="btnLive">🎥 Quét trực tiếp</button>
+    <button class="big" id="btnLive">🎥 Soi liên tục</button>
     <div id="liveBox" class="hide">
       <div class="camwrap"><video id="liveVideo" playsinline muted autoplay></video><div class="camframe"></div><div class="camstate" id="liveState">Đang mở camera…</div></div>
+      <div class="hitbar" id="liveHit"><span class="wait">Đưa món hàng vào khung. Camera không dừng lại, cứ soi lần lượt từng món.</span></div>
       <div class="row" style="margin-top:8px">
         <button class="ghost" id="btnTorch">🔦 Đèn</button>
         <button class="ghost" id="btnLiveStop">✕ Dừng</button>
       </div>
+      <label class="chk"><input type="checkbox" id="optTorch" checked> Tự bật đèn khi thiếu sáng</label>
+      <label class="chk"><input type="checkbox" id="optAi" checked> Món không có tem: tự gửi cho máy nhận diện sau khi giữ yên vài giây</label>
+      <div class="msg" id="liveSession"></div>
     </div>
-    <div class="msg">Đưa tem vào trong khung và giữ yên. Thấy barcode là nhận ngay; barcode hỏng thì máy tự đọc mã in trên tem.</div>
+    <div class="msg">Có barcode thì nhận ngay và tự ghi. Barcode hỏng thì máy đọc mã in trên tem. Không có tem thì giữ yên món hàng trong khung, máy tự gợi ý.</div>
     <div style="height:10px"></div>
-    <label class="btn ghost big" for="cam" style="font-size:15px;padding:11px">📷 Chụp ảnh tem (khi quét trực tiếp không ra)</label>
+    <label class="btn ghost big" for="cam" style="font-size:15px;padding:11px">📷 Chụp ảnh tem (khi soi liên tục không ra)</label>
     <input class="hide" type="file" id="cam" accept="image/*" capture="environment">
     <div style="height:8px"></div>
     <label class="btn ghost big" for="pick" style="font-size:15px;padding:11px">Chọn ảnh có sẵn</label>
@@ -394,29 +402,80 @@ function conclude(me, barProd, codeProd, nameRes) {
   }
 }
 
-/* ---------- quét trực tiếp: giơ camera lên là tự nhận ----------
-   Hai vòng chạy song song trên cùng luồng video:
-   - barcode: dò liên tục, nhận khi cùng một mã xuất hiện ở 2 khung hình liên tiếp;
-   - đọc chữ: cắt đúng vùng trong khung ngắm, đọc lặp lại. Nhận ngay khi mã xuất hiện ở 2 chỗ trên tem
-     (cuối dòng tên + sau "Item no."), còn lại phải ra cùng một mã ở 2 lần đọc để tránh đọc nhầm một chữ số. */
+/* ---------- soi liên tục ----------
+   Camera không bao giờ dừng để chụp hay lưu ảnh. Ba việc chạy song song trên cùng luồng video:
+   - barcode: dò mỗi 150 ms, nhận khi cùng một mã có ở 2 khung hình liên tiếp, tự ghi luôn;
+   - đọc chữ trên tem: chỉ đọc khung hình đứng yên và đủ nét, đã tăng tương phản; ra mã thì hỏi Đúng/Sai;
+   - món không tem: khi cùng một cảnh đứng yên vài giây mà hai cách trên chưa ra, tự gửi MỘT khung hình cho máy nhận diện.
+   "Cảnh" = những gì đang nằm trong khung. Đổi món là đổi cảnh: mọi thứ đang chờ của cảnh cũ bị bỏ, bắt đầu lại. */
 let LIVE = null;
-let JUST = { bar: '', sku: '', until: 0 };   // tem vừa xác nhận: bỏ qua vài giây để không nhận lại chính nó khi còn nằm trong khung
-const justDone = v => !!v && Date.now() < JUST.until && (v === JUST.bar || v === JUST.sku);
 const FRAME = { x: 0.06, y: 0.22, w: 0.88, h: 0.56 };   // khớp với .camframe trong CSS
-function frameCanvas(video, outW) {
+const LV = { SIG: 24, STEADY: 9, CHANGE: 26, DARK: 62, AI_AFTER_MS: 3500, AI_GAP_MS: 5000, GONE_MS: 2500 };
+function frameRect(video) {
   const vw = video.videoWidth, vh = video.videoHeight, cw = video.clientWidth || vw, ch = video.clientHeight || vh;
   const k = Math.max(cw / vw, ch / vh);                  // object-fit: cover
   const visW = cw / k, visH = ch / k, offX = (vw - visW) / 2, offY = (vh - visH) / 2;
-  const sx = offX + FRAME.x * visW, sy = offY + FRAME.y * visH, sw = FRAME.w * visW, sh = FRAME.h * visH;
+  return { sx: offX + FRAME.x * visW, sy: offY + FRAME.y * visH, sw: FRAME.w * visW, sh: FRAME.h * visH };
+}
+function frameCanvas(video, outW) {
+  const r = frameRect(video);
   const c = document.createElement('canvas');
-  c.width = outW; c.height = Math.round(outW * sh / sw);
-  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
-  g.drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  c.width = outW; c.height = Math.round(outW * r.sh / r.sw);
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  g.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, c.width, c.height);
   return c;
+}
+/** Ảnh xám đã kéo giãn tương phản: tem chụp thiếu sáng hoặc lóa nhẹ vẫn đủ đen trắng để đọc. */
+function enhance(canvas) {
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  const im = g.getImageData(0, 0, canvas.width, canvas.height), d = im.data, hist = new Uint32Array(256);
+  for (let i = 0; i < d.length; i += 4) { const y = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; d[i] = y; hist[y]++; }
+  const total = d.length / 4; let lo = 0, hi = 255, acc = 0;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > total * 0.02) { lo = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > total * 0.02) { hi = v; break; } }
+  const k = 255 / Math.max(30, hi - lo);
+  for (let i = 0; i < d.length; i += 4) { const y = Math.max(0, Math.min(255, (d[i] - lo) * k)); d[i] = d[i + 1] = d[i + 2] = y; }
+  g.putImageData(im, 0, 0);
+  return canvas;
+}
+/** Chữ ký của khung hình: ảnh xám 24x24 + độ sáng trung bình + độ nét. Rất nhẹ, tính được vài lần mỗi giây. */
+const SIGC = document.createElement('canvas'); SIGC.width = SIGC.height = LV.SIG;
+function frameSig(video) {
+  const r = frameRect(video), g = SIGC.getContext('2d', { willReadFrequently: true });
+  g.drawImage(video, r.sx, r.sy, r.sw, r.sh, 0, 0, LV.SIG, LV.SIG);
+  const d = g.getImageData(0, 0, LV.SIG, LV.SIG).data, a = new Uint8Array(LV.SIG * LV.SIG);
+  let sum = 0;
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) { a[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; sum += a[j]; }
+  let sharp = 0;
+  for (let y = 1; y < LV.SIG - 1; y++) for (let x = 1; x < LV.SIG - 1; x++) { const p = y * LV.SIG + x; sharp += Math.abs(4 * a[p] - a[p - 1] - a[p + 1] - a[p - LV.SIG] - a[p + LV.SIG]); }
+  return { a: a, mean: sum / a.length, sharp: sharp / a.length };
+}
+const sigDiff = (p, q) => { let s = 0; for (let i = 0; i < p.length; i++) s += Math.abs(p[i] - q[i]); return s / p.length; };
+let AUDIO = null;
+function beep(ok) {
+  try {
+    AUDIO = AUDIO || new (window.AudioContext || window.webkitAudioContext)();
+    const o = AUDIO.createOscillator(), g = AUDIO.createGain();
+    o.frequency.value = ok ? 1200 : 500; g.gain.value = 0.08; o.connect(g); g.connect(AUDIO.destination);
+    o.start(); o.stop(AUDIO.currentTime + (ok ? 0.09 : 0.2));
+    if (navigator.vibrate) navigator.vibrate(ok ? 50 : [40, 60, 40]);
+  } catch (e) {}
+}
+function logLive(o) {
+  const l = logs();
+  l.push(Object.assign({ t: new Date().toISOString().slice(0, 16), bar: '', barSku: '', code: '', name: '', final: '', true: '', text: '', pass: 'quét trực tiếp', live: 1, ms: 0 }, o));
+  store.set(LOG_KEY, JSON.stringify(l.slice(-200)));
+  renderTally();
+  return l.length - 1;
+}
+function relabelLast(patch) {   // sửa lượt vừa ghi (khi bấm "Sai mã")
+  const l = logs(); if (!l.length) return;
+  Object.assign(l[l.length - 1], patch); store.set(LOG_KEY, JSON.stringify(l)); renderTally();
 }
 async function stopLive() {
   if (!LIVE) return;
-  const st = LIVE; LIVE = null; st.stop = true; clearTimeout(st.timer);
+  const st = LIVE; LIVE = null; st.stop = true; clearTimeout(st.timer); clearInterval(st.watch);
   if (st.stream) st.stream.getTracks().forEach(t => t.stop());
   $('liveVideo').srcObject = null;
   $('liveBox').classList.add('hide'); $('btnLive').classList.remove('hide');
@@ -424,13 +483,18 @@ async function stopLive() {
 async function startLive() {
   if (LIVE) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('ocrState').textContent = 'Trình duyệt không cho dùng camera trực tiếp. Dùng nút Chụp ảnh tem.'; return; }
-  const st = { stop: false, stream: null, track: null, torch: false, t0: Date.now(), seen: {}, known: {}, lastBar: '', badBar: '' };
+  const st = { stop: false, stream: null, track: null, torch: false, torchAuto: false, known: {}, lastBar: '', badBar: {}, recent: {}, lastAi: 0, count: 0, pending: null,
+               scene: null, prev: null, steadySince: 0, sharpMax: 1, darkSince: 0, dark: false };
   LIVE = st;
-  CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', live: true, ms: 0, judged: false };
-  const me = CUR;
-  $('result').classList.add('hide'); $('steps').classList.add('hide'); $('preview').classList.add('hide');
+  const newScene = sig => { st.scene = { ref: sig.a, t0: Date.now(), seen: {}, rejected: {}, ai: false, done: false, text: '' }; if (st.pending) { st.pending = null; hit('', '<span class="wait">Đã đổi món. Đang soi…</span>'); } };
+  $('result').classList.add('hide'); $('steps').classList.add('hide'); $('ndSteps').classList.add('hide'); $('preview').classList.add('hide');
   $('btnLive').classList.add('hide'); $('liveBox').classList.remove('hide');
   const say = t => { if (LIVE === st) $('liveState').textContent = t; };
+  const hit = (cls, html) => { if (LIVE !== st) return; $('liveHit').className = 'hitbar ' + cls; $('liveHit').innerHTML = html; };
+  const session = () => { $('liveSession').textContent = st.count ? 'Phiên này đã nhận ' + st.count + ' món.' : ''; };
+  const small = p => '<div class="prod">' + (p.img ? '<img style="width:56px;height:56px;flex-basis:56px" referrerpolicy="no-referrer" src="' + esc(p.img) + '" alt="">' : '') +
+    '<div><div class="sku" style="font-size:18px">' + esc(p.sku) + '</div><div style="font-size:13px">' + esc(p.ten) + '</div></div></div>';
+  hit('', '<span class="wait">Đưa món hàng vào khung. Camera không dừng lại, cứ soi lần lượt từng món.</span>');
   say('Đang mở camera…');
   const video = $('liveVideo');
   try {
@@ -440,31 +504,57 @@ async function startLive() {
     video.srcObject = st.stream;
     try { await video.play(); } catch (e) {}
     const caps = (st.track.getCapabilities && st.track.getCapabilities()) || {};
-    if (caps.zoom && caps.zoom.max > caps.zoom.min) { try { await st.track.applyConstraints({ advanced: [{ zoom: Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.8)) }] }); } catch (e) {} }
-    $('btnTorch').classList.toggle('hide', !caps.torch);
-    $('btnTorch').onclick = async () => { try { await st.track.applyConstraints({ advanced: [{ torch: !st.torch }] }); st.torch = !st.torch; } catch (e) {} };
+    const adv = {};
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) adv.zoom = Math.min(caps.zoom.max, Math.max(caps.zoom.min, 1.8));
+    if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) adv.focusMode = 'continuous';       // lấy nét liên tục khi đổi món
+    if (caps.exposureMode && caps.exposureMode.indexOf('continuous') >= 0) adv.exposureMode = 'continuous';
+    if (Object.keys(adv).length) { try { await st.track.applyConstraints({ advanced: [adv] }); } catch (e) {} }
+    st.canTorch = !!caps.torch;
+    $('btnTorch').classList.toggle('hide', !st.canTorch);
+    $('optTorch').parentNode.classList.toggle('hide', !st.canTorch);
+    st.setTorch = async on => { try { await st.track.applyConstraints({ advanced: [{ torch: on }] }); st.torch = on; $('btnTorch').textContent = on ? '🔦 Tắt đèn' : '🔦 Đèn'; } catch (e) {} };
+    $('btnTorch').onclick = () => { st.torchAuto = true; st.setTorch(!st.torch); };   // đã bấm tay thì không tự bật nữa
   } catch (e) {
     await stopLive();
     $('ocrState').textContent = 'Không mở được camera: ' + (e.message || e) + '. Cấp quyền camera cho trang, hoặc dùng nút Chụp ảnh tem.';
     return;
   }
-  st.t0 = Date.now();
-  say('Đưa tem vào khung…');
+  const aiReady = () => $('optAi').checked && !!store.get('toty_nd_url') && !!store.get('toty_nd_key');
+  if (!store.get('toty_nd_url') || !store.get('toty_nd_key')) $('optAi').parentNode.lastChild.textContent = ' Món không có tem: cần nhập Link nhận diện và Khóa nhận diện trong Cài đặt';
+  say('Đang soi…');
 
-  const finish = async (barProd, codeProd) => {
-    if (LIVE !== st) return;
-    me.ms = Date.now() - st.t0;
-    await stopLive();
-    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
-    $('steps').classList.remove('hide');
-    setStep('sBar', barProd ? 'good' : 'wait', barProd ? me.bar + ' → ' + barProd.sku + ' (' + secs(me.ms) + ')' : (st.badBar ? st.badBar + ': đọc được nhưng không có trong data' : 'Chưa đọc được trước khi có kết quả'));
-    setStep('sCode', codeProd ? 'good' : 'wait', codeProd ? codeProd.sku + ' [quét trực tiếp] (' + secs(me.ms) + ')' : 'Chưa cần dùng');
-    setStep('sName', 'wait', 'Không dùng khi quét trực tiếp');
-    $('raw').textContent = me.text || '(nhận bằng barcode, chưa cần đọc chữ)';
-    if (barProd) me.barSku = barProd.sku;
-    if (codeProd) { me.code = codeProd.sku; me.pass = 'quét trực tiếp'; }
-    conclude(me, barProd, codeProd, null);
+  // theo dõi cảnh: đổi món, đứng yên, độ sáng, độ nét
+  st.watch = setInterval(() => {
+    if (st.stop || LIVE !== st || video.readyState < 2 || !video.videoWidth) return;
+    const sig = frameSig(video), now = Date.now();
+    st.sig = sig;
+    const moving = st.prev ? sigDiff(sig.a, st.prev) > LV.STEADY : true;
+    st.prev = sig.a;
+    // Chỉ xét "đổi món" khi khung hình đã đứng yên: tay rung hay đang đưa hàng vào không làm mất cảnh đang soi.
+    if (!st.scene) newScene(sig);
+    else if (!moving && sigDiff(sig.a, st.scene.ref) > LV.CHANGE) newScene(sig);
+    else if (!moving) st.scene.ref = sig.a;
+    if (moving) st.steadySince = 0; else if (!st.steadySince) st.steadySince = now;
+    st.sharpMax = Math.max(sig.sharp, st.sharpMax * 0.97);
+    st.sharpOk = sig.sharp >= st.sharpMax * 0.55;
+    if (sig.mean < LV.DARK) { if (!st.darkSince) st.darkSince = now; } else st.darkSince = 0;
+    st.dark = !!st.darkSince && now - st.darkSince > 1200;
+    if (st.dark && st.canTorch && !st.torch && !st.torchAuto && $('optTorch').checked) { st.torchAuto = true; st.setTorch(true); }
+    if (!st.pending && !st.scene.done) say(st.dark && !st.torch ? 'Thiếu sáng' + (st.canTorch ? ', bấm Đèn' : ', đưa ra chỗ sáng hơn') : moving ? 'Đang soi…' : st.scene.ai === 'wait' ? 'Đang hỏi máy nhận diện…' : 'Giữ yên…');
+  }, 220);
+
+  const accept = (prod, how, extra) => {   // nhận một món: ghi, báo, đi tiếp. Camera không dừng.
+    st.count++; st.scene.done = true; st.pending = null;
+    st.recent[prod.sku] = Date.now(); if (extra && extra.bar) st.recent[extra.bar] = Date.now();
+    logLive(Object.assign({ v: how === 'ai' ? 'notag' : 'right', final: prod.sku, ms: Date.now() - st.scene.t0 }, extra || {}));
+    beep(true); session();
+    hit('okb', small(prod) + '<div class="row" style="margin-top:8px"><span class="good" style="align-self:center">✓ Đã nhận (' + esc(how === 'bar' ? 'barcode' : how === 'code' ? 'mã trên tem' : 'máy gợi ý') + ')</span><button class="ghost" id="hUndo" style="flex:0 0 110px">Sai mã</button></div>');
+    $('hUndo').onclick = () => { relabelLast({ v: 'wrong' }); st.count--; session(); hit('', '<span class="fail">Đã đánh dấu lượt vừa rồi là sai.</span>'); };
+    say('✓ ' + prod.sku + '. Đưa món tiếp theo vào khung.');
   };
+  // Món vừa nhận mà vẫn nằm trong khung thì không nhận lại. Mỗi lần còn thấy mã đó, mốc thời gian được làm mới;
+  // phải khuất khỏi khung 2,5 giây thì lần sau mới tính là một món mới (ví dụ hai hộp giống hệt nhau).
+  const fresh = v => { if (!v || !st.recent[v]) return false; const f = Date.now() - st.recent[v] < LV.GONE_MS; if (f) st.recent[v] = Date.now(); return f; };
 
   // vòng 1: barcode
   (async () => {
@@ -472,17 +562,17 @@ async function startLive() {
     try { const BD = await window.__BDReady; det = new BD({ formats: FMT_1D }); } catch (e) { return; }
     const tick = async () => {
       if (st.stop || LIVE !== st) return;
-      if (video.readyState >= 2) {
+      if (video.readyState >= 2 && st.scene) {
         try {
           const vals = (await det.detect(video)).map(x => String(x.rawValue || '').trim()).filter(v => /^\d{8,14}$/.test(v));
-          const hit = vals.find(v => v === st.lastBar);
+          const v = vals.find(x => x === st.lastBar);
           st.lastBar = vals[0] || '';
-          if (hit && justDone(hit)) say('Đã ghi mã này rồi. Đưa tem khác vào khung.');
-          else if (hit && hit !== st.badBar && !st.stop && LIVE === st) {
-            say('Thấy barcode ' + hit + ', đang tra…');
-            const r = await findSku(hit).catch(() => null);
-            if (r && r.exact) { me.bar = hit; return finish(r.exact, null); }
-            st.badBar = hit;
+          if (v && !fresh(v) && !st.badBar[v] && !st.stop && LIVE === st) {
+            if (!(('b:' + v) in st.known)) { const r = await findSku(v).catch(() => null); st.known['b:' + v] = r && r.exact ? r.exact : null; }
+            const p = st.known['b:' + v];
+            if (st.stop || LIVE !== st) return;
+            if (p && !fresh(p.sku)) accept(p, 'bar', { bar: v, barSku: p.sku });
+            else if (!p) { st.badBar[v] = 1; hit('askb', '<span class="warnc">Barcode ' + esc(v) + ' đọc được nhưng không có trong data.</span>'); beep(false); }
           }
         } catch (e) {}
       }
@@ -491,31 +581,65 @@ async function startLive() {
     tick();
   })();
 
-  // vòng 2: đọc chữ trong khung ngắm
+  // vòng 2: đọc chữ trên tem + tự gửi máy nhận diện cho món không tem
   (async () => {
-    let w;
-    try { w = await ocrWorker(); await w.setParameters({ tessedit_pageseg_mode: '11' }); } catch (e) { return; }
-    let rounds = 0;
+    let w = null;
+    try { w = await ocrWorker(); await w.setParameters({ tessedit_pageseg_mode: '11' }); } catch (e) { w = null; }
     while (!st.stop && LIVE === st) {
-      if (video.readyState < 2 || !video.videoWidth) { await new Promise(r => setTimeout(r, 200)); continue; }
-      const cv = frameCanvas(video, 1600);
+      const sc = st.scene, now = Date.now();
+      const steady = st.steadySince && now - st.steadySince > 350;
+      if (!sc || sc.done || st.pending || !steady || !st.sharpOk || video.readyState < 2) { await new Promise(r => setTimeout(r, 120)); continue; }
+      // món không tem: cảnh này đứng yên đủ lâu mà chưa ra gì
+      // Nếu chữ đọc được cho thấy đây là tem TOTY (hoặc đã thấy một mã hợp lệ) thì để phần đọc chữ làm tiếp, chưa vội hỏi máy.
+      const looksLabel = Object.keys(sc.seen).length > 0 || /item\s*n[o0]|nh[aà\S]p kh\S{1,3}u|tnhh|ng[oọ]c vi[eệ]t/i.test(sc.text);
+      if (sc.ai === false && aiReady() && now - sc.t0 > (looksLabel ? LV.AI_AFTER_MS * 3 : LV.AI_AFTER_MS) && now - st.lastAi > LV.AI_GAP_MS) {
+        sc.ai = 'wait'; st.lastAi = now;
+        const jpg = smallJpeg(frameCanvas(video, 1024), 1024);
+        ndPost({ a: 'nhandien', mime: 'image/jpeg', img: jpg, hint: sc.text.slice(0, 500) }).then(r => {
+          if (st.stop || LIVE !== st || st.scene !== sc || sc.done || st.pending) return;
+          sc.ai = true;
+          const ai = r.ai || {}, sum = [ai.brand, ai.ip, ai.series, ai.character, (ai.numbers || []).join(' ')].filter(Boolean).join(' · ');
+          const cands = (r.cands || []).filter(c => !sc.rejected[c.sku]);
+          if (!cands.length && !r.group) {   // không tự ghi là hỏng: phần đọc tem vẫn đang chạy và có thể ra sau đó
+            hit('askb', '<span class="warnc">Máy không nhận ra món này' + (sum ? ' (thấy: ' + esc(sum) + ')' : '') + '. Xoay mặt có chữ hoặc mặt chính của món hàng vào khung.</span><div class="row" style="margin-top:8px"><button class="ghost" id="hMiss">Ghi là không nhận ra</button></div>');
+            $('hMiss').onclick = () => { sc.done = true; logLive({ v: 'miss', notag: 1, method: 'không ra', ai: sum, ms: Date.now() - sc.t0 }); hit('', '<span class="wait">Đã ghi nhận. Đưa món khác vào khung.</span>'); };
+            return;
+          }
+          st.pending = { kind: 'ai' }; beep(true);
+          hit('askb', '<div style="font-size:13px;margin-bottom:6px">Máy thấy: <b>' + esc(sum || 'không rõ') + '</b>. Bấm vào món đúng:</div><div class="hrow">' +
+            cands.map(p => '<button class="gcard" data-sku="' + esc(p.sku) + '">' + (p.img ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(p.img) + '" alt="">' : '<div class="noimg">chưa có ảnh</div>') + '<b>' + esc(p.sku) + '</b><span>' + esc(p.ten) + '</span></button>').join('') + '</div>' +
+            '<div class="row" style="margin-top:8px">' + (r.group ? '<button class="ghost" id="hGroup">Cả nhóm ' + esc(r.group.ip) + ' (' + r.group.count + ')</button>' : '') + '<button class="ghost" id="hNone">Không có</button></div>');
+          $('liveHit').querySelectorAll('.gcard').forEach(b => { b.onclick = () => { const p = cands.find(c => c.sku === b.dataset.sku); accept(p, 'ai', { notag: 1, method: 'máy gợi ý', ai: sum }); }; });
+          $('hNone').onclick = () => { st.pending = null; sc.done = true; logLive({ v: 'wrong', notag: 1, method: 'máy gợi ý', ai: sum, ms: Date.now() - sc.t0 }); hit('', '<span class="wait">Đã ghi nhận là không ra. Đưa món khác vào khung.</span>'); };
+          if (r.group) $('hGroup').onclick = async () => { CUR = { bar: '', barSku: '', code: '', nameTop: '', final: '', text: '', pass: '', notag: true, method: '', ai: sum, judged: false }; await stopLive(); $('result').classList.remove('hide'); showGroup(r.group); };
+        }).catch(e => { sc.ai = true; if (LIVE === st && st.scene === sc && !st.pending && !sc.done) hit('askb', '<span class="fail">' + esc(e.message) + '</span>'); });
+      }
+      if (!w) { await new Promise(r => setTimeout(r, 200)); continue; }
+      const cv = enhance(frameCanvas(video, 1600));
       let txt = '';
       try { txt = (await w.recognize(cv)).data.text || ''; } catch (e) {}
       cv.width = cv.height = 0;
       if (st.stop || LIVE !== st) return;
-      rounds++;
-      me.text = txt;
+      if (st.scene !== sc || sc.done || st.pending) continue;
+      sc.text = txt; $('raw').textContent = txt || '(chưa đọc được chữ)';
       const cands = codeCandidates(txt);
       for (const c of cands.slice(0, 4)) {
+        if (sc.rejected[c] || fresh(c)) continue;
         if (!(c in st.known)) { const r = await findSku(c).catch(() => null); st.known[c] = (r && r.exact && String(r.exact.sku).toUpperCase() === c) ? r.exact : null; }
         if (st.stop || LIVE !== st) return;
-        if (!st.known[c] || justDone(c)) continue;
-        st.seen[c] = (st.seen[c] || 0) + 1;
-        if (cands.score[c] >= 6 || st.seen[c] >= 2) return finish(null, st.known[c]);
-        break;   // chỉ tính ứng viên hợp lệ đứng đầu của mỗi lần đọc
+        if (st.scene !== sc || sc.done || st.pending) break;
+        const p = st.known[c];
+        if (!p) continue;
+        sc.seen[c] = (sc.seen[c] || 0) + 1;
+        if (cands.score[c] >= 6 || sc.seen[c] >= 2) {   // mã có ở 2 chỗ trên tem, hoặc 2 lần đọc ra cùng một mã
+          st.pending = { kind: 'code' }; beep(true);
+          const ms = Date.now() - sc.t0;
+          hit('askb', small(p) + '<div style="font-size:12px;color:var(--mute);margin-top:4px">Đọc từ chữ in trên tem. Đúng mã này không?</div><div class="row" style="margin-top:8px"><button class="ok" id="hYes">✓ Đúng</button><button class="bad" id="hNo">✗ Sai</button></div>');
+          $('hYes').onclick = () => accept(p, 'code', { code: p.sku });
+          $('hNo').onclick = () => { st.pending = null; sc.rejected[c] = 1; sc.seen = {}; logLive({ v: 'wrong', code: c, final: c, ms: ms, text: txt.slice(0, 600) }); hit('', '<span class="wait">Đã bỏ mã đó. Đang soi lại…</span>'); };
+        }
+        break;   // mỗi lần đọc chỉ tính ứng viên hợp lệ đứng đầu
       }
-      const top = Object.keys(st.seen).sort((a, b) => st.seen[b] - st.seen[a])[0];
-      say(top ? 'Thấy ' + top + ', giữ yên để chắc chắn…' : rounds < 4 ? 'Đang đọc chữ trên tem…' : 'Chưa đọc ra. Đưa tem gần hơn, tránh lóa, hoặc bấm Dừng rồi chụp ảnh.');
     }
   })();
 }
@@ -673,15 +797,13 @@ function record(verdict, trueSku, method) {
   $('resBody').insertAdjacentHTML('beforeend', '<div class="msg good">Đã ghi nhận. Chụp tem tiếp theo.</div>');
   $('resBody').querySelectorAll('button').forEach(b => { b.disabled = true; });
   renderTally();
-  if (CUR.live && verdict !== 'miss') { JUST = { bar: CUR.bar, sku: CUR.final, until: Date.now() + 6000 }; }
-  if (CUR.live && verdict !== 'miss') setTimeout(() => { if (!LIVE) startLive(); }, 700);   // giữ nhịp: xác nhận xong là quét tiếp
 }
 $('btnRight').onclick = () => CUR.notag ? record('notag', CUR.final) : record('right', CUR.final);
 $('btnWrong').onclick = () => { $('judge').classList.add('hide'); $('wrongBox').classList.remove('hide'); $('trueSku').value = ''; };
 $('btnWrongSave').onclick = () => record('wrong', $('trueSku').value.trim());
 
 function liveAvg() {
-  const l = logs().filter(x => x.live && x.ms && x.v === 'right');
+  const l = logs().filter(x => x.live && x.ms && (x.v === 'right' || x.v === 'notag'));
   return l.length ? secs(l.reduce((a, x) => a + x.ms, 0) / l.length) + ' (' + l.length + ' lượt)' : 'chưa có';
 }
 function summary() {
@@ -695,7 +817,7 @@ function summary() {
   return [['CÓ TEM – số tem đã thử', n], ['Barcode ra mã', bar + pct(bar)], ['Chữ trên tem ra mã', code + pct(code)],
           ['  trong đó phải đọc cỡ lớn', l.filter(x => x.code && x.pass && x.pass !== 'cỡ thường' && x.pass !== 'quét trực tiếp').length],
           ['Kết quả đúng', right + pct(right)],
-          ['Quét trực tiếp: thời gian trung bình', liveAvg()],
+          ['Soi liên tục: thời gian trung bình mỗi món', liveAvg()],
           ['Trong đó nhờ đọc chữ (barcode hỏng)', onlyCode],
           ['Phải chọn theo tên', byName], ['Sai hoặc không nhận ra', n - right - byName],
           ['KHÔNG TEM – số món đã thử', m], ['Ra nhờ số in trên bao bì', by('số in trên bao bì')], ['Ra nhờ máy gợi ý', by('máy gợi ý')],
