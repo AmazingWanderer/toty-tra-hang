@@ -1,0 +1,18 @@
+{
+ "id": "/toty-tra-hang/nhan-dien/",
+ "name": "TOTY Nhận diện hàng",
+ "short_name": "TOTY Nhận diện",
+ "description": "Soi camera để biết món hàng là gì, mã nào. Có hộp hay không hộp đều được.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#ffffff",
+ "theme_color": "#0c2340",
+ "lang": "vi",
+ "icons": [
+  {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+  {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+  {"src": "icon-512-day.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+ ]
+}

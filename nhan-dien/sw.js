@@ -1,0 +1,22 @@
+/* Giữ vỏ app trên máy để mở được khi mất mạng, và gắn 2 tiêu đề COOP/COEP để trình duyệt cho chạy nhiều luồng. */
+const BAN = '2026-12-23.0', KHO = 'toty-nd-vo-' + BAN, THU = 'toty-nd-lib-1';      // THU: thư viện nặng, đổi số khi thay bản thư viện
+const TEP = ['./', 'app.css', 'app.js', 'loi/nhan-dien.js', 'loi/tho-hinh.js', 'loi/tho-ma-vach.js', 'loi/ma-qr.mjs',  'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
+self.addEventListener('install', e => e.waitUntil(caches.open(KHO).then(k => k.addAll(TEP.map(t => new Request(t, { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ds => Promise.all(ds.filter(x => (x.startsWith('toty-nd-vo-') && x !== KHO) || (x.startsWith('toty-nd-lib-') && x !== THU)).map(x => caches.delete(x)))).then(() => self.clients.claim())));
+const gan = r => {
+  if (!r || r.type === 'opaque' || r.status === 0) return r;
+  const h = new Headers(r.headers); h.set('Cross-Origin-Opener-Policy', 'same-origin'); h.set('Cross-Origin-Embedder-Policy', 'require-corp'); h.set('Cross-Origin-Resource-Policy', 'same-origin');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+};
+self.addEventListener('fetch', e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope) || u.pathname.includes('/du-lieu/')) return;
+  const trang = e.request.mode === 'navigate', nang = /\/(ort|zxing|font)\//.test(u.pathname);
+  e.respondWith((async () => {
+    const k = await caches.open(nang ? THU : KHO), co = await k.match(trang ? './' : e.request, { ignoreSearch: true });
+    if (co) return gan(co);
+    const r = await fetch(e.request);
+    if (r.ok && nang) e.waitUntil(k.put(u.href, r.clone()).catch(() => {}));       // thư viện nặng: nhớ lại ngay lần tải đầu
+    return gan(r);
+  })());
+});

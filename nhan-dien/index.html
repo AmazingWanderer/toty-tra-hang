@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TOTY Nhận diện hàng</title>
+<meta name="description" content="Soi camera để biết món hàng là gì, mã nào. Có hộp hay không hộp đều được.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0c2340">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TOTY Nhận diện">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Mở lần đầu: mã truy cập và tải dữ liệu -->
+<section id="cong" class="cong">
+  <form id="congForm" class="congHop" autocomplete="off">
+    <div class="goc4 lon" aria-hidden="true"><i></i><i></i><i></i><i></i><svg viewBox="0 0 64 64"><path d="M32 8 54 19v26L32 56 10 45V19z"/><path d="M10 19 32 30l22-11M32 30v26" class="ke"/></svg></div>
+    <h1>Nhận diện hàng TOTY</h1>
+    <p id="congLoi" class="phu">Soi camera để biết món hàng là gì, mã nào. Có hộp hay không hộp đều được.</p>
+    <div id="congNhap">
+      <label for="ma">Mã truy cập</label>
+      <input id="ma" name="ma" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Hỏi quản lý kho" required>
+      <button class="nut chinh" id="congNut">Mở app</button>
+    </div>
+    <div id="congTai" hidden>
+      <div class="thanh" role="progressbar" aria-label="Tải dữ liệu" aria-valuemin="0" aria-valuemax="100"><b id="thanhB"></b></div>
+      <p id="congTien" class="phu">Đang tải bộ nhận diện</p>
+    </div>
+  </form>
+</section>
+
+<main id="chinh" hidden>
+  <!-- Soi -->
+  <section id="tSoi" class="trang soi">
+    <div class="may" id="may">
+      <video id="video" playsinline muted autoplay></video>
+      <div class="khungNgam" id="khungNgam" aria-hidden="true"><div class="goc4"><i></i><i></i><i></i><i></i></div></div>
+      <p class="nhac" id="nhac" role="status">Đang mở camera</p>
+      <div class="tren">
+        <button class="tron" id="bAnh" aria-label="Nhận diện từ ảnh có sẵn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4 4 3 3-2.500 4 3.500"/></svg></button>
+        <span class="gian"></span>
+        <button class="tron" id="bDoi" aria-label="Đổi camera" hidden><svg viewBox="0 0 24 24"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4"/></svg></button>
+        <button class="tron" id="bDen" aria-label="Bật đèn" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg></button>
+        <button class="tron" id="bCai" aria-label="Cài đặt"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.200"/><circle cx="8" cy="17" r="2.200"/></svg></button>
+      </div>
+      <div class="mayLoi" id="mayLoi" hidden><p id="mayLoiChu"></p><button class="nut chinh" id="mayLai">Mở camera</button></div>
+    </div>
+    <div class="phieu" id="phieu" aria-live="polite"></div>
+  </section>
+
+  <!-- Đã nhận -->
+  <section id="tSo" class="trang cuon" hidden>
+    <header class="dau"><h2>Đã nhận</h2><p class="phu" id="soTom"></p></header>
+    <div id="soDs"></div>
+    <div class="hang" id="soNut" hidden>
+      <button class="nut" id="soChep">Chép danh sách</button>
+      <button class="nut" id="soCsv">Tải file CSV</button>
+      <button class="nut nhe" id="soXoa">Xóa hết</button>
+    </div>
+  </section>
+
+  <!-- Tra mã -->
+  <section id="tTra" class="trang cuon" hidden>
+    <header class="dau"><h2>Tra mã</h2>
+      <input id="q" type="search" placeholder="Mã, tên, barcode hoặc số model" aria-label="Tìm sản phẩm" autocomplete="off" enterkeyhint="search">
+    </header>
+    <div id="traDs" class="luoi"></div>
+  </section>
+
+  <nav class="duoi" aria-label="Chuyển màn hình">
+    <button data-t="tSoi" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>Soi hàng</button>
+    <button data-t="tSo"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Đã nhận<b id="soDem" hidden></b></button>
+    <button data-t="tTra"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.500-4.500"/></svg>Tra mã</button>
+  </nav>
+</main>
+
+<dialog id="hop" class="hop"><div id="hopTrong"></div></dialog>
+<div id="bao" class="bao" role="status" aria-live="polite"></div>
+<input type="file" id="tep" accept="image/*" hidden>
+<input type="file" id="tepDay" accept=".json,application/json" hidden>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+# TOTY Nhận diện hàng
+
+Web app soi camera để biết món hàng là gì, mã nào. Có hộp hay không hộp đều được. Chạy trên iPhone (Safari), Android (Chrome) và máy tính; cài lên màn hình chính như app thường.
+
+- Nhận diện chạy ngay trên máy. Ảnh camera không gửi đi đâu, mất mạng vẫn dùng được sau lần mở đầu.
+- Danh mục, vector mẫu và ảnh mẫu trong `du-lieu/` đã mã hoá AES-256, phải có mã truy cập mới mở được. Không ghi mã truy cập vào kho mã nguồn này.
+
+## Cách nhận
+
+1. **Mã vạch** trên tem TOTY hoặc mã vạch gốc đã học: chắc chắn, dùng trước.
+2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn.
+3. **Dạy máy**: mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc nhìn đó (và mã vạch lạ vừa thấy trên hộp).
+
+## Các tệp
+
+| Tệp | Việc |
+|---|---|
+| `index.html`, `app.css`, `app.js` | Giao diện |
+| `loi/nhan-dien.js` | Lõi nhận diện, dùng lại được cho app khác |
+| `loi/tho-hinh.js`, `loi/tho-ma-vach.js` | Hai tiến trình chạy nền: hình và mã vạch |
+| `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list |
+| `ort/`, `zxing/`, `font/`, `loi/ma-qr.mjs` | Thư viện ngoài: ONNX Runtime Web (MIT), zxing-wasm (MIT), Be Vietnam Pro (OFL), qrcode-generator (MIT) |
+| `sw.js` | Giữ app trên máy, bật chạy nhiều luồng |
+
+Sửa bất kỳ tệp giao diện nào thì đổi số `BAN` ở đầu `sw.js`, nếu không máy nhân viên vẫn dùng bản cũ.
+
+## Nối vào máy quét ra/vào sau này
+
+```js
+import { NhanDien } from './loi/nhan-dien.js';
+const nd = new NhanDien();
+await nd.mo(maTruyCap);
+nd.addEventListener('nhan', e => {
+  const { ma, nguon, doTin, luc, sp } = e.detail;   // nguon: 'vach' | 'hinh'; doTin: 0–1
+  ghiPhieu({ ma, huong: 'ra', luc });               // phần này viết sau
+});
+nd.batDau(video, () => ({ x, y, w, h }));           // khung ngắm theo điểm ảnh của video
+```
