@@ -15,7 +15,7 @@ for i,(o,k) in enumerate(J['nen']): B[i]=torch.from_numpy(cv2.imdecode(nb[o:o+k]
 B=B.to(dev); print('ảnh',n,'mã',len(C),'nền',len(B),'| để riêng thi',int(thi.sum()),'| giải nén',round(time.time()-t0),'s',dev,torch.cuda.get_device_name(0) if dev=='cuda' else '',flush=True)
 MEAN=torch.tensor([.485,.456,.406],device=dev).view(1,3,1,1); STD=torch.tensor([.229,.224,.225],device=dev).view(1,3,1,1); U=lambda b,a=0.,c=1.: torch.rand(b,device=dev)*(c-a)+a
 LOW=64; gy,gx=torch.meshgrid(torch.linspace(-1,1,LOW,device=dev),torch.linspace(-1,1,LOW,device=dev),indexing='ij'); XY=torch.stack([gx,gy],-1).view(1,-1,2); VIEN=((gx.abs()>.9)|(gy.abs()>.9)).float().view(1,-1)
-R2=448; oy,ox=torch.meshgrid((torch.arange(R2,device=dev)+.5)/R2*2-1,(torch.arange(R2,device=dev)+.5)/R2*2-1,indexing='ij'); OXY=torch.stack([ox,oy],-1)
+R2=int(os.environ.get('R2','384')); oy,ox=torch.meshgrid((torch.arange(R2,device=dev)+.5)/R2*2-1,(torch.arange(R2,device=dev)+.5)/R2*2-1,indexing='ij'); OXY=torch.stack([ox,oy],-1); ln2=(torch.arange(N,device=dev)+.5)/N*2-1; OX2=torch.stack(torch.meshgrid(ln2,ln2,indexing='xy'),-1)
 @torch.no_grad()
 def chia(low,K=12):
     """chia mỗi món thành K vùng theo màu + vị trí -> nhãn (b,LOW²), hạt (vị trí)"""
@@ -34,7 +34,7 @@ def nhoe(x,s):
 @torch.no_grad()
 def nen(b,other):
     i=torch.randint(0,len(B),(b,),device=dev); x=B[i].float()/255; s=U(b,.2,1.); cx,cy=(1-s)*U(b,-1,1),(1-s)*U(b,-1,1); fl=(U(b)<.5).float()*2-1; g=OXY[None]*s.view(-1,1,1,1)*torch.stack([fl,torch.ones_like(fl)],-1).view(-1,1,1,2)+torch.stack([cx,cy],-1).view(-1,1,1,2); x=F.grid_sample(x,g[:,::4,::4],mode='bilinear',padding_mode='reflection',align_corners=False); x=nhoe(x,U(b,0,2.6)*(U(b)<.65))
-    k=U(b).view(-1,1,1,1); tr=torch.where(U(b)<.6,U(b,.85,1.),U(b,0,.7)).view(-1,1,1,1).expand(-1,3,112,112); mau=(U((b,3),.1,1.)).view(-1,3,1,1)+F.interpolate(torch.randn(b,1,9,9,device=dev),size=(112,112),mode='bicubic',align_corners=True)*.06+F.interpolate(torch.randn(b,1,40,40,device=dev),size=(112,112),mode='bilinear',align_corners=True)*.03; kh=F.interpolate(other,size=(112,112),mode='bilinear',align_corners=False)
+    k=U(b).view(-1,1,1,1); tr=torch.where(U(b)<.6,U(b,.85,1.),U(b,0,.7)).view(-1,1,1,1).expand(-1,3,R2//4,R2//4); mau=(U((b,3),.1,1.)).view(-1,3,1,1)+F.interpolate(torch.randn(b,1,9,9,device=dev),size=(R2//4,R2//4),mode='bicubic',align_corners=True)*.06+F.interpolate(torch.randn(b,1,40,40,device=dev),size=(R2//4,R2//4),mode='bilinear',align_corners=True)*.03; kh=F.interpolate(other,size=(R2//4,R2//4),mode='bilinear',align_corners=False)
     x=torch.where(k<.56,x,torch.where(k<.72,mau,torch.where(k<.88,tr,nhoe(kh,torch.full((b,),2.2,device=dev))*.8))); return F.interpolate(x,size=(R2,R2),mode='bilinear',align_corners=False).clamp(0,1)
 @torch.no_grad()
 def tao(p,kieu):
@@ -42,20 +42,25 @@ def tao(p,kieu):
     b=len(p); x=p.to(dev,non_blocking=True).float()/255; kieu=kieu.to(dev); a=x[:,3:4]; trang=x[:,:3]*a+1-a; X=torch.cat([x[:,:3]*a,a],1); out=nen(b,trang.roll(1,0)); ph=torch.zeros(b,1,R2,R2,device=dev); low=F.interpolate(x,size=(LOW,LOW),mode='area'); al,lab,xy,dt,du=chia(low)
     ys=al.view(b,LOW,LOW); cot=(ys.amax(1)>0).float(); hng=(ys.amax(2)>0).float(); ln=torch.linspace(-1,1,LOW,device=dev); bx=lambda q:(torch.where(q>0,ln,torch.full_like(ln,9.)).amin(1),torch.where(q>0,ln,torch.full_like(ln,-9.)).amax(1)); x0,x1=bx(cot); y0,y1=bx(hng); tam0=torch.stack([(x0+x1)/2,(y0+y1)/2],-1); r0=torch.maximum(x1-x0,y1-y0).clamp(min=.2)/2
     ng=(kieu==0); O=torch.tensor([[[0,0]]*4,[[-.5,0],[.5,0],[0,0],[0,0]],[[-.5,-.45],[.5,-.45],[0,.5],[0,0]],[[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]]],device=dev,dtype=torch.float32)
-    for j in range(4 if (kieu>1).any() else 1):
-        bat=(ng&(j==0))|(kieu>j)
-        if not bat.any(): break
-        m,tam,r=manh(al,lab,xy,dt,du,.07,torch.where(kieu<=2,.5,.32).view(-1,1) if True else .5); M=torch.where(ng.view(-1,1,1,1),torch.ones_like(m),((F.interpolate(m,size=(LOW*2,LOW*2),mode='bilinear',align_corners=False)-.5)*4+.5).clamp(0,1)[:,:,::2,::2]*0+m)
-        tam=torch.where(ng[:,None],tam0,tam); r=torch.where(ng,r0,r); co=torch.where(ng,torch.where(U(b)<.8,U(b,.62,1.12),U(b,.42,.7)),torch.where(kieu==1,U(b,.55,1.),torch.where(kieu==2,U(b,.42,.62),U(b,.34,.5)))); s=co/r
-        g=torch.where(ng&(U(b)<.88),torch.randn(b,device=dev)*.16,torch.where(U(b)<.8,U(b,-math.pi,math.pi),torch.randn(b,device=dev)*.3)); t=torch.randn(b,2,device=dev)*.1+torch.where(ng[:,None],torch.zeros(b,2,device=dev),O[(kieu-1).clamp(min=0),j]); ax,ay=torch.randn(b,device=dev)*.33,torch.randn(b,device=dev)*.33
+    b0=b
+    for j in range(4):
+        ix=torch.arange(b0,device=dev) if j==0 else torch.nonzero(kieu>j)[:,0]          # mảnh thứ 2 trở đi: chỉ tính cho khung có nhiều mảnh
+        b=len(ix)
+        if b==0: break
+        kj,nj=kieu[ix],ng[ix]; v4=nj.view(-1,1,1,1); m,tam,r=manh(al[ix],lab[ix],xy[ix],dt[ix],du[ix],.07,torch.where(kj<=2,.5,.32).view(-1,1)); M=torch.where(v4,torch.ones_like(m),m)
+        tam=torch.where(nj[:,None],tam0[ix],tam); r=torch.where(nj,r0[ix],r); co=torch.where(nj,torch.where(U(b)<.8,U(b,.62,1.12),U(b,.42,.7)),torch.where(kj==1,U(b,.55,1.),torch.where(kj==2,U(b,.42,.62),U(b,.34,.5)))); s=co/r
+        g=torch.where(nj&(U(b)<.88),torch.randn(b,device=dev)*.16,torch.where(U(b)<.8,U(b,-math.pi,math.pi),torch.randn(b,device=dev)*.3)); t=torch.randn(b,2,device=dev)*.1+torch.where(nj[:,None],torch.zeros(b,2,device=dev),O[(kj-1).clamp(min=0),j]); ax,ay=torch.randn(b,device=dev)*.33,torch.randn(b,device=dev)*.33
         q=OXY[None]-t.view(b,1,1,2); den=1+(q[...,0]*torch.sin(ay).view(-1,1,1)+q[...,1]*torch.sin(ax).view(-1,1,1))*.3; q=q/den[...,None]; cg,sg=torch.cos(g).view(-1,1,1),torch.sin(g).view(-1,1,1); u=(q[...,0]*cg+q[...,1]*sg)/torch.cos(ay).clamp(min=.5).view(-1,1,1); v=(-q[...,0]*sg+q[...,1]*cg)/torch.cos(ax).clamp(min=.5).view(-1,1,1); G=torch.stack([u,v],-1)/s.view(-1,1,1,1)+tam.view(-1,1,1,2)
-        w=nho(X,G); mk=((nho(M,G)-.5)*3+.5).clamp(0,1); mk=torch.where(ng.view(-1,1,1,1),torch.ones_like(mk),mk); w=w*mk*bat.view(-1,1,1,1); 
-        sh=F.avg_pool2d(w[:,3:4].roll((12,int(torch.randint(-12,13,(1,)))),(2,3)),25,1,12); out=out*(1-sh*(U(b,0,.5)*(U(b)<.6)).view(-1,1,1,1)); out=out*(1-w[:,3:4])+w[:,:3]
+        w=nho(X[ix] if j else X,G); mk=torch.where(v4,torch.ones_like(w[:,:1]),((nho(M,G)-.5)*3+.5).clamp(0,1)); w=w*mk; o_=out[ix] if j else out
+        sh=F.interpolate(F.avg_pool2d(F.avg_pool2d(w[:,3:4].roll((12,int(torch.randint(-12,13,(1,)))),(2,3)),4),7,1,3),size=(R2,R2),mode='bilinear',align_corners=False); o_=o_*(1-sh*(U(b,0,.5)*(U(b)<.6)).view(-1,1,1,1)); o_=o_*(1-w[:,3:4])+w[:,:3]
+        if j: out[ix]=o_
+        else: out=o_
+    b=b0
     # tay hoặc vật che một góc
     e=(U(b)<torch.where(ng,.32,.2)).float().view(-1,1,1); an=U(b,0,6.28); ex,ey=torch.cos(an)*1.05,torch.sin(an)*1.05; dx,dy=OXY[None,...,0]-ex.view(-1,1,1),OXY[None,...,1]-ey.view(-1,1,1); el=((dx*torch.cos(an).view(-1,1,1)+dy*torch.sin(an).view(-1,1,1))/U(b,.3,.75).view(-1,1,1))**2+((-dx*torch.sin(an).view(-1,1,1)+dy*torch.cos(an).view(-1,1,1))/U(b,.14,.36).view(-1,1,1))**2; mm=(((1-el)*9).clamp(0,1)*e).unsqueeze(1); da=torch.tensor([[.8,.63,.5],[.88,.72,.61],[.59,.41,.31],[.16,.16,.18],[.92,.92,.92]],device=dev)[torch.randint(0,5,(b,),device=dev)].view(-1,3,1,1)*U(b,.8,1.1).view(-1,1,1,1); out=out*(1-mm)+da*mm
-    x=F.avg_pool2d(out,2)
-    x=x*(1+torch.randn(b,3,1,1,device=dev)*.07); an=U(b,0,6.28); gr=(OXY[None,::2,::2,0]*torch.cos(an).view(-1,1,1)+OXY[None,::2,::2,1]*torch.sin(an).view(-1,1,1)).unsqueeze(1); x=x*(1+gr*(torch.rand(b,1,1,1,device=dev)*.45-.22)); x=x.clamp(1e-4,4)**U(b,.75,1.5).view(-1,1,1,1)*U(b,.5,1.2).view(-1,1,1,1)
-    lo=(U(b)<.3).float().view(-1,1,1); lx,ly=U(b,-1,1),U(b,-1,1); la=((OXY[None,::2,::2,0]-lx.view(-1,1,1))/U(b,.05,.5).view(-1,1,1))**2+((OXY[None,::2,::2,1]-ly.view(-1,1,1))/U(b,.04,.25).view(-1,1,1))**2; x=x+(torch.exp(-la*1.5)*lo*U(b,.3,1.).view(-1,1,1)).unsqueeze(1); x=x.clamp(0,1)
+    x=F.interpolate(out,size=(N,N),mode='area') if R2!=2*N else F.avg_pool2d(out,2)
+    x=x*(1+torch.randn(b,3,1,1,device=dev)*.07); an=U(b,0,6.28); gr=(OX2[None,...,0]*torch.cos(an).view(-1,1,1)+OX2[None,...,1]*torch.sin(an).view(-1,1,1)).unsqueeze(1); x=x*(1+gr*(torch.rand(b,1,1,1,device=dev)*.45-.22)); x=x.clamp(1e-4,4)**U(b,.75,1.5).view(-1,1,1,1)*U(b,.5,1.2).view(-1,1,1,1)
+    lo=(U(b)<.3).float().view(-1,1,1); lx,ly=U(b,-1,1),U(b,-1,1); la=((OX2[None,...,0]-lx.view(-1,1,1))/U(b,.05,.5).view(-1,1,1))**2+((OX2[None,...,1]-ly.view(-1,1,1))/U(b,.04,.25).view(-1,1,1))**2; x=x+(torch.exp(-la*1.5)*lo*U(b,.3,1.).view(-1,1,1)).unsqueeze(1); x=x.clamp(0,1)
     if torch.rand(1)<.5:                                     # ảnh nhỏ phóng to, giống camera xa hoặc nén mạnh
         k=int(torch.randint(90,200,(1,))); z=F.interpolate(F.interpolate(x,size=(k,k),mode='area'),size=(N,N),mode='bilinear',align_corners=False); x=torch.where((U(b)<.35).view(-1,1,1,1),z,x)
     x=nhoe(x,U(b,.2,1.6)*(U(b)<.5)); x=(x+torch.randn_like(x)*(U(b,0,.035)*(U(b)<.5)).view(-1,1,1,1)).clamp(0,1); return (x-MEAN)/STD
@@ -63,7 +68,7 @@ def tao_lo(p,k,c=80): return torch.cat([tao(p[i:i+c],k[i:i+c]) for i in range(0,
 @torch.no_grad()
 def sach(p,dx=0.,dy=0.,z=1.):
     """ảnh sạch trên nền trắng, dùng làm ảnh mẫu; dx, dy, z: lấy một góc của món hàng"""
-    x=p.to(dev).float()/255; a=x[:,3:4]; low=F.interpolate(a,size=(LOW,LOW),mode='area')[:,0]>.35; ln=torch.linspace(-1,1,LOW,device=dev); f=lambda q:(torch.where(q,ln,torch.full_like(ln,9.)).amin(1),torch.where(q,ln,torch.full_like(ln,-9.)).amax(1)); x0,x1=f(low.any(1)); y0,y1=f(low.any(2)); r=(torch.maximum(x1-x0,y1-y0)/2).clamp(.1,1)/.94; G=OXY[None]*r.view(-1,1,1,1)*z+torch.stack([(x0+x1)/2+dx*(x1-x0)/2,(y0+y1)/2+dy*(y1-y0)/2],-1).view(-1,1,1,2); w=nho(torch.cat([x[:,:3]*a,a],1),G); return (F.avg_pool2d(w[:,:3]+1-w[:,3:4],2)-MEAN)/STD
+    x=p.to(dev).float()/255; a=x[:,3:4]; low=F.interpolate(a,size=(LOW,LOW),mode='area')[:,0]>.35; ln=torch.linspace(-1,1,LOW,device=dev); f=lambda q:(torch.where(q,ln,torch.full_like(ln,9.)).amin(1),torch.where(q,ln,torch.full_like(ln,-9.)).amax(1)); x0,x1=f(low.any(1)); y0,y1=f(low.any(2)); r=(torch.maximum(x1-x0,y1-y0)/2).clamp(.1,1)/.94; G=OXY[None]*r.view(-1,1,1,1)*z+torch.stack([(x0+x1)/2+dx*(x1-x0)/2,(y0+y1)/2+dy*(y1-y0)/2],-1).view(-1,1,1,2); w=nho(torch.cat([x[:,:3]*a,a],1),G); return (F.interpolate(w[:,:3]+1-w[:,3:4],size=(N,N),mode='area')-MEAN)/STD
 import timm
 class Net(nn.Module):
     """TinyViT-11M + gộp có trọng số ở hai tầng cuối -> vector 256"""
@@ -133,13 +138,14 @@ if __name__=='__main__':
     while time.time()-t0<TG and st<toi:
         cho.append(ex_.submit(lo)); p,yb,k=cho.pop(0).result(); f=min(1,(time.time()-t0)/TG); h=min(1,(st+1)/300)*(.5+.5*math.cos(math.pi*f))+.005
         for g,l in zip(opt.param_groups,goc): g['lr']=l*h
-        x=tao_lo(p,k).contiguous(memory_format=torch.channels_last); yb=yb.to(dev); w=torch.where(k.to(dev)==0,1.,.75); net.train(); dong_bn(net)
+        ta=time.time(); x=tao_lo(p,k).contiguous(memory_format=torch.channels_last); yb=yb.to(dev); w=torch.where(k.to(dev)==0,1.,.75); (torch.cuda.synchronize() if st<30 and dev=='cuda' else None); tb_=time.time(); net.train(); dong_bn(net)
         with torch.autocast(dev,torch.float16,enabled=dev=='cuda'): z=net(x)
         l1=arc(z,yb,EX,w); l2=supcon(z,yb,EX,w); opt.zero_grad(set_to_none=True); sc.scale(l1+l2).backward(); sc.unscale_(opt); nn.utils.clip_grad_norm_(net.parameters(),5.); sc.step(opt); sc.update(); st+=1; d=min(.9993,(st+1)/(st+20))
         with torch.no_grad(): torch._foreach_lerp_(list(ema.parameters()),list(net.parameters()),1-d)
         tb[0]+=l1.item(); tb[1]+=l2.item(); tb[2]+=1
+        if st in (10,20,30): (torch.cuda.synchronize() if dev=='cuda' else None); print(f'   bước {st}: tạo ảnh {tb_-ta:.2f}s, học {time.time()-tb_:.2f}s, tổng {(time.time()-t0)/st:.2f}s/bước',flush=True)
         if st%100==0 or THU: print(f'bước {st} | {(time.time()-t0)/60:.1f} phút | arc {tb[0]/tb[2]:.3f} con {tb[1]/tb[2]:.3f} | {st*BC*V/(time.time()-t0):.0f} ảnh/s',flush=True); tb=[0,0,0]
-        if st%1000==0: do(ema,f'bước {st}'); torch.save({'net':{k:v.half() if v.is_floating_point() else v for k,v in ema.state_dict().items()},'C':C,'st':st},D+'/mohinh.pt')
+        if st%1500==0: do(ema,f'bước {st}'); torch.save({'net':{k:v.half() if v.is_floating_point() else v for k,v in ema.state_dict().items()},'C':C,'st':st},D+'/mohinh.pt')
     do(ema,f'cuối, bước {st}'); torch.save({'net':{k:v.half() if v.is_floating_point() else v for k,v in ema.state_dict().items()},'C':C,'st':st},D+'/mohinh.pt'); print('XONG',os.path.getsize(D+'/mohinh.pt')//1000,'KB',flush=True)
     xuat(ema); import zipfile
     with zipfile.ZipFile('/content/toty_mo_hinh.zip' if os.path.isdir('/content') else D+'/toty_mo_hinh.zip','w') as zf: zf.write(D+'/mohinh.pt','mohinh.pt'); zf.write(D+'/vec.npz','vec.npz')
