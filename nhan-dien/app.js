@@ -348,7 +348,7 @@ function veTra() {
 /* ---------- cài đặt ---------- */
 $('bCai').onclick = () => {
   const gat = (k, chu) => { const i = E('input', { type: 'checkbox', role: 'switch' }); i.checked = caiDat[k]; i.onchange = () => { caiDat[k] = i.checked; nho.ghi('cd', caiDat); if (k === 'am') batAm(); }; return E('label', { class: 'gat' }, chu, i); };
-  const nDay = nd.daDay.length, maDay = new Set(nd.daDay.map(x => x.ma)).size, qr = E('div');
+  const nDay = nd.daDay.length, maDay = new Set(nd.daDay.map(x => x.ma)).size, nVach = nd.vachHoc.size, coDay = nDay + nVach > 0, qr = E('div');
   moHop('Cài đặt',
     E('div', {}, gat('am', 'Kêu khi nhận ra'), gat('rung', 'Rung khi nhận ra'), gat('den', 'Tự bật đèn khi tối')),
     !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && E('div', { class: 'muc' }, E('h3', {}, 'Cài lên màn hình chính'),
@@ -356,12 +356,12 @@ $('bCai').onclick = () => {
         : E('p', { class: 'phu' }, /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Trong Safari, bấm nút Chia sẻ rồi chọn Thêm vào MH chính.' : 'Mở menu của trình duyệt rồi chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.')),
     E('div', { class: 'muc' }, E('h3', {}, 'Cho nhân viên dùng'), E('p', { class: 'phu' }, 'Nhân viên mở camera điện thoại, quét mã QR này là vào app, khỏi gõ mã. Chỉ đưa cho người trong kho.'),
       E('button', { class: 'nut', type: 'button', onclick: async ev => { if (qr.firstChild) { qr.replaceChildren(); ev.target.textContent = 'Hiện mã QR'; return; } const { default: q } = await import('./loi/ma-qr.mjs'); const m = q(0, 'M'); m.addData(new URL('./', location.href).href.split('#')[0] + '#' + nho.doc('ma', '')); m.make(); qr.className = 'qr'; qr.innerHTML = m.createSvgTag({ scalable: true, margin: 2 }); ev.target.textContent = 'Ẩn mã QR'; } }, 'Hiện mã QR'), qr),
-    E('div', { class: 'muc' }, E('h3', {}, 'Phần đã dạy máy'), E('p', { class: 'phu' }, nDay ? `Máy này đã nhớ thêm ${nDay} góc của ${maDay} mã. Xuất ra để chép sang máy khác hoặc gộp vào dữ liệu chung.` : 'Chưa dạy góc nào. Mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc đó và lần sau nhận chắc hơn.'),
-      E('div', { class: 'hang' }, nDay > 0 && E('button', { class: 'nut', type: 'button', onclick: () => taiVe(nd.xuatDay(), 'toty-day-may-' + ngayTen() + '.json', 'application/json') }, 'Xuất'), E('button', { class: 'nut', type: 'button', onclick: () => $('tepDay').click() }, 'Nhập'), nDay > 0 && E('button', { class: 'nut nhe', type: 'button', onclick: async () => { await nd.quen(); bao('Đã xóa phần dạy trên máy này'); dongHop(); } }, 'Xóa'))),
+    E('div', { class: 'muc' }, E('h3', {}, 'Phần đã dạy máy'), E('p', { class: 'phu' }, coDay ? `Máy này đã nhớ thêm ${[nDay && `${nDay} góc của ${maDay} mã`, nVach && `${nVach} mã vạch đã gán`].filter(Boolean).join(' và ')}. Xuất ra để chép sang máy khác hoặc gộp vào dữ liệu chung.` : 'Chưa dạy góc nào. Mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc đó và lần sau nhận chắc hơn.'),
+      E('div', { class: 'hang' }, coDay && E('button', { class: 'nut', type: 'button', onclick: () => taiVe(nd.xuatDay(), 'toty-day-may-' + ngayTen() + '.json', 'application/json') }, 'Xuất'), E('button', { class: 'nut', type: 'button', onclick: () => $('tepDay').click() }, 'Nhập'), coDay && E('button', { class: 'nut nhe', type: 'button', onclick: async () => { await nd.quen(); bao('Đã xóa phần dạy trên máy này'); dongHop(); } }, 'Xóa'))),
     E('div', { class: 'muc' }, E('h3', {}, 'Dữ liệu'), E('dl', {}, E('dt', {}, 'Product list'), E('dd', {}, nd.pb.ngay.split('-').reverse().join('/')), E('dt', {}, 'Số mã'), E('dd', {}, String(nd.sp.length)), E('dt', {}, 'Tốc độ máy này'), E('dd', {}, tocDo ? `${Math.round(tocDo)} ms mỗi lần nhìn, ${nd.may === 'gpu' ? 'chip đồ hoạ' : nd.soLuong + ' luồng'}` : 'chưa đo'), E('dt', {}, 'Phiên bản'), E('dd', {}, nd.pb.ban)),
       E('button', { class: 'nut nhe', type: 'button', onclick: () => { nho.ghi('ma', ''); location.hash = ''; location.reload(); } }, 'Đổi mã truy cập')));
 };
-$('tepDay').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { bao(`Đã nhập ${await nd.nhapDay(await f.text())} góc`); dongHop(); } catch (er) { bao(er.message); } };
+$('tepDay').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const v0 = nd.vachHoc.size, n = await nd.nhapDay(await f.text()), v = nd.vachHoc.size - v0; bao('Đã nhập ' + [n || !v ? n + ' góc' : '', v ? v + ' mã vạch' : ''].filter(Boolean).join(', ')); dongHop(); } catch (er) { bao(er.message); } };
 
 /* ---------- nhận từ ảnh có sẵn ---------- */
 $('bAnh').onclick = () => $('tep').click();
