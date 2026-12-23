@@ -39,6 +39,7 @@ async function moApp(ma) {
     $('cong').hidden = true; $('chinh').hidden = false;
     veSo(); veTra(); veTrong(); moCamera();
     setTimeout(() => nd.taiHetAnh().then(() => nho.ghi('anhXong', nd.pb.ban)).catch(() => {}), 9000);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(r => r.active && r.active.postMessage('giu')).catch(() => {});
   } catch (e) {
     $('congNhap').hidden = false; $('congTai').hidden = true; $('congLoi').textContent = e.message; $('congLoi').classList.add('loiChu');
     if (e.saiMa) { nho.ghi('ma', ''); $('ma').select(); } else $('ma').value = ma;
@@ -65,7 +66,10 @@ async function moCamera() {
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(k => { thuc = k; }).catch(() => {});      // đang soi thì màn hình không tự tắt
   } catch (e) { loiCamera(e); }
 }
-let thuc = null, caiApp = null;
+let thuc = null, caiApp = null, loiLien = 0;
+nd.addEventListener('trangthai', () => { loiLien = 0; });
+nd.addEventListener('loi', () => { if (++loiLien === 6) bao('Bộ nhận hình đang lỗi, đóng app rồi mở lại'); });
+nd.addEventListener('hongvach', () => bao('Không đọc được mã vạch, vẫn nhận được bằng hình. Đóng app rồi mở lại để thử lại'));
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); caiApp = e; });
 function tatCamera() { nd.dung(); if (thuc) { thuc.release().catch(() => {}); thuc = null; } if (dong) dong.getTracks().forEach(t => t.stop()); dong = null; $('video').srcObject = null; }
 function loiCamera(e) {

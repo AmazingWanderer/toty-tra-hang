@@ -113,8 +113,7 @@ export class NhanDien extends EventTarget {
     const luong = self.crossOriginIsolated && !motLuong ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
     try { await this._moTho(luong, mh, mau, mauCua, J); }
     catch (e) { if (luong === 1) throw e; try { localStorage.setItem('nd_motLuong', '1'); } catch (q) {} await this._moTho(1, mh, mau, mauCua, J); }
-    this.thoVach = new Worker(new URL('tho-ma-vach.js', import.meta.url), { type: 'module' });
-    this.thoVach.onmessage = e => this._nhanVach(e.data);
+    this._moThoVach();
     const het = (await so('readonly', s => s.getAll()).catch(() => [])) || [];
     this.daDay = het.filter(x => x.ban === pb.moHinh.f);
     this.vachHoc = new Map(((await so('readonly', s => s.getAll(), 'vach').catch(() => [])) || []).map(x => [x.v, x.ma]));
@@ -300,6 +299,16 @@ export class NhanDien extends EventTarget {
     const s = Math.min(1, 1000 / Math.max(w0, h0)), w = Math.round(w0 * s), h = Math.round(h0 * s), g = this._ve('Vach', w, h);
     g.drawImage(v, x0, y0, w0, h0, 0, 0, w, h);
     const im = g.getImageData(0, 0, w, h); this._banVach = true; this.thoVach.postMessage({ lan: ++this._lan, rgba: im.data, w, h }, [im.data.buffer]);
+  }
+  /** Thợ đọc mã vạch hỏng (thường do rớt mạng lúc tải) thì tự dựng lại, tối đa 3 lần */
+  _moThoVach() {
+    const w = this.thoVach = new Worker(new URL('tho-ma-vach.js', import.meta.url), { type: 'module' });
+    w.onmessage = e => this._nhanVach(e.data);
+    w.onerror = () => {
+      w.terminate(); this._banVach = true; this._vachHong = (this._vachHong || 0) + 1;
+      if (this._vachHong <= 3) setTimeout(() => { this._moThoVach(); this._banVach = false; }, 2500 * this._vachHong);
+      else this.dispatchEvent(new CustomEvent('hongvach'));
+    };
   }
   _nhanVach(d) {
     setTimeout(() => { this._banVach = false; }, 60);
