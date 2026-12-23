@@ -400,7 +400,7 @@ export class NhanDien extends EventTarget {
     };
   }
   _nhanVach(d) {
-    setTimeout(() => { this._banVach = false; }, this.quetMa ? 15 : d.ma.length ? 40 : Math.max(60, Math.min(400, 1.3 * (d.ms || 0))));
+    setTimeout(() => { this._banVach = false; }, this.quetMa ? 35 : d.ma.length ? 40 : Math.max(60, Math.min(400, 1.3 * (d.ms || 0))));
     if (!this._chay) return; if (this.quetMa) { this._nhanMa(d); return; }
     let hit = null, la = '';
     for (const x of d.ma) { const s = this.traMa(x.t); if (s) { hit = s; break; } if (/^\d{8,14}$/.test(x.t)) la = x.t; }
@@ -439,14 +439,15 @@ export class NhanDien extends EventTarget {
     const ds = d.ma.map(x => ({ ...x, g: x.g.map(([a, b]) => [z.x0 + a / z.s, z.y0 + b / z.s]) })).map(x => ({ ...x, dx: Math.abs(tb(x.g, 0) - cx), dy: Math.abs(tb(x.g, 1) - cy) })).filter(x => x.dx < z.k.w * .6 && x.dy < z.k.h * .6).map(x => ({ ...x, hang: !!this.traMa(x.t) })).sort((a, b) => b.hang - a.hang || a.dx + a.dy - b.dx - b.dy), x = ds[0];
     if (x) {
       const kd = x.f + ' ' + x.t, hai = /QR|Matrix|Aztec|PDF/i.test(x.f), c = this._maThay.get(kd) || { n: 0, cuoi: -1e9, da: false };
-      if (luc - c.cuoi > 1800) { c.n = 0; c.da = false; }                      // rời khung đủ lâu rồi quay lại thì tính là một lần quét mới
+      if (luc - c.cuoi > 1200) { c.n = 0; c.da = false; }                      // rời khung đủ lâu rồi quay lại thì tính là một lần quét mới
       c.n++; c.cuoi = luc; this._maThay.set(kd, c);
       if (!c.da && c.n >= (hai ? 1 : /ITF/.test(x.f) ? 3 : 2)) {               // barcode một chiều phải đọc ra giống nhau ít nhất hai lần
         c.da = true; const m = { ...this.phanMa(x.t, x.f), luc: Date.now() }; this.dispatchEvent(new CustomEvent('ma', { detail: m }));
         if (m.sp) this.dispatchEvent(new CustomEvent('nhan', { detail: { ma: m.sp.ma, sp: m.sp, nguon: 'vach', doTin: 1, luc: m.luc } }));
       }
     }
-    this._phat({ tt: 'ma', goc: x ? x.g : null, toi: z.sang < 38, d: { sang: z.sang, dong: 0 }, ms: d.ms });
+    this._toiTu = z.sang >= 38 ? 0 : this._toiTu || luc;                       // tối liền gần một giây mới báo (camera vừa mở thì vài khung đầu luôn tối)
+    this._phat({ tt: 'ma', goc: x ? x.g : null, toi: !!this._toiTu && luc - this._toiTu > 900, d: { sang: z.sang, dong: 0 }, ms: d.ms });
   }
   /** Ghi nhớ: mã vạch này là của món nào. Lần sau quét là ra ngay. */
   async hocVach(v, ma) { const s = this.mon(ma); if (!s) throw new Error('Không có mã ' + ma); v = String(v).trim(); this.vachHoc.set(v, s.ma); await so('readwrite', x => x.put({ v, ma: s.ma, luc: Date.now() }), 'vach').catch(() => {}); return s; }
