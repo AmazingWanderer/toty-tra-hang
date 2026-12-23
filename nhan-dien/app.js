@@ -66,13 +66,16 @@ async function moCamera() {
     if (!sanSang) $('nhac').textContent = 'Đang mở bộ nhận diện';
     if (kn.focusMode && kn.focusMode.includes('continuous')) t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     $('bDen').hidden = !kn.torch; datDen(false);
+    phong = kn.zoom && kn.zoom.max >= 2 ? { co: 1, max: Math.min(3, kn.zoom.max) } : null; $('bPhong').hidden = !phong; $('bPhong').textContent = '1×';
     navigator.mediaDevices.enumerateDevices().then(d => { $('bDoi').hidden = d.filter(x => x.kind === 'videoinput').length < 2; }).catch(() => {});
     t.addEventListener('ended', () => { if (!document.hidden && !$('tSoi').hidden) loiCamera({ name: 'NgatCamera' }); });
     if (!$('tSoi').hidden && sanSang) nd.batDau(v, khungVideo);
     if (navigator.wakeLock) navigator.wakeLock.request('screen').then(k => { thuc = k; }).catch(() => {});      // đang soi thì màn hình không tự tắt
   } catch (e) { loiCamera(e); }
 }
-let thuc = null, caiApp = null, loiLien = 0;
+let thuc = null, caiApp = null, loiLien = 0, phong = null;
+/** Phóng 2 lần: mã nhỏ thì đưa máy ra xa hơn một chút cho dễ nét */
+$('bPhong').onclick = () => { const t = dong && dong.getVideoTracks()[0]; if (!t || !phong) return; phong.co = phong.co > 1 ? 1 : 2; t.applyConstraints({ advanced: [{ zoom: phong.co }] }).then(() => { $('bPhong').textContent = phong.co + '×'; $('bPhong').setAttribute('aria-pressed', String(phong.co > 1)); }).catch(() => { $('bPhong').hidden = true; }); };
 nd.addEventListener('trangthai', () => { loiLien = 0; });
 nd.addEventListener('loi', () => { if (++loiLien === 6) bao('Bộ nhận hình đang lỗi, đóng app rồi mở lại'); });
 nd.addEventListener('doimay', () => { tocDo = 0; });
@@ -118,6 +121,7 @@ const nhan2 = sp => [sp.brand, sp.ip].filter(Boolean).join(', ') || sp.dm;
 function veTrong() {
   if (dayMa) return veDay();
   if (hien.kieu === 'trong') return; hien = { kieu: 'trong' };
+  if (quetMa) { $('phieu').replaceChildren(E('div', { class: 'trongRong' }, E('h2', {}, 'Đưa QR hoặc barcode vào khung'), E('p', { class: 'phu' }, 'Đọc được tem TOTY, mã vạch gốc trên hộp, vận đơn và mọi mã QR. Quét liên tục, không cần bấm.'))); return; }
   const cuoi = so[so.length - 1], sp = cuoi && nd.mon(cuoi.ma);
   $('phieu').replaceChildren(E('div', { class: 'trongRong' },
     E('h2', {}, 'Đưa món hàng vào khung'),
@@ -147,6 +151,58 @@ function veGiu(g) {
       ? E('div', { class: 'hang' }, E('button', { class: 'nut chinh', type: 'button', onclick: tiep }, 'Soi món tiếp'), E('button', { class: 'nut', type: 'button', onclick: moChon }, 'Đổi mã'))
       : E('div', { class: 'hang' }, E('button', { class: 'nut dung', type: 'button', onclick: () => chonDung(sp, 'dung') }, 'Đúng'), E('button', { class: 'nut', type: 'button', onclick: moChon }, 'Sai mã'))));
 }
+/* ---------- quét mã: QR và barcode ---------- */
+let quetMa = false, soMa = nho.doc('soMa', []), vienHen = 0;      // soMa: các mã đã đọc không phải hàng trong danh mục { t, f, k, luc, n }
+const TEN_MA = { EAN13: 'EAN-13', EAN8: 'EAN-8', UPCA: 'UPC-A', UPCE: 'UPC-E', CODE128: 'Code 128', CODE39: 'Code 39', CODE93: 'Code 93', DATAMATRIX: 'Data Matrix', QRCODE: '', MICROQRCODE: '', RMQRCODE: '' };
+const tenMa = x => { const f = String(x.f).replace(/[^A-Z0-9]/gi, '').toUpperCase(), t = f in TEN_MA ? TEN_MA[f] : x.f; return /QR/.test(f) ? 'Mã QR' : x.hai || /MATRIX|AZTEC|PDF/.test(f) ? 'Mã ' + t : 'Barcode ' + t; };
+function datQuetMa(bat) {
+  quetMa = bat; $('cdMon').setAttribute('aria-pressed', String(!bat)); $('cdMa').setAttribute('aria-pressed', String(bat)); $('bLoc').hidden = bat; if (bat) dayMa = null;
+  $('vienMa').classList.remove('hien'); $('khungNgam').dataset.tt = bat ? 'ma' : ''; nd.cheDoMa(bat); hien = { kieu: '' }; dongCuoi = null; if (sanSang) veTrong();
+}
+$('cdMon').onclick = () => quetMa && datQuetMa(false);
+$('cdMa').onclick = () => quetMa || datQuetMa(true);
+/** Vẽ khung xanh quanh mã đang đọc: toạ độ trong video → trên màn hình */
+function veVien(goc) {
+  if (!goc) return; const v = $('video'), a = $('may').getBoundingClientRect(), s = Math.max(a.width / v.videoWidth, a.height / v.videoHeight), ox = (a.width - v.videoWidth * s) / 2, oy = (a.height - v.videoHeight * s) / 2, g = $('may').classList.contains('guong');
+  $('vienMa').firstElementChild.setAttribute('points', goc.map(([x, y]) => { const X = x * s + ox; return (g ? a.width - X : X).toFixed(1) + ',' + (y * s + oy).toFixed(1); }).join(' '));
+  $('vienMa').classList.add('hien'); clearTimeout(vienHen); vienHen = setTimeout(() => $('vienMa').classList.remove('hien'), 260);
+}
+const chepChu = t => navigator.clipboard.writeText(t).then(() => bao('Đã chép')).catch(() => bao('Máy không cho chép, giữ vào chữ để chọn'));
+/** Nút dùng được với một mã không phải hàng trong danh mục */
+const nutMa = x => E('div', { class: 'hang' }, x.link && E('a', { class: 'nut chinh', href: x.link, target: '_blank', rel: 'noopener noreferrer' }, 'Mở link'), E('button', { class: 'nut', type: 'button', onclick: () => chepChu(x.t) }, 'Chép'), !x.hai && x.kieu !== 'vandon' && x.k !== 'vandon' && E('button', { class: 'nut', type: 'button', onclick: () => ganMa(x) }, 'Gán cho mã hàng'));
+const noiDung = t => E('div', { class: 'noiDung' + (t.length > 70 ? ' dai' : t.length > 22 ? ' vua1' : '') }, t);
+function veMa(x) {
+  hien = { kieu: 'ma' };
+  if (x.kieu === 'rieng') { $('phieu').replaceChildren(E('div', { class: 'trongRong' }, E('h2', {}, 'Đây là mã cài app'), E('p', { class: 'phu' }, 'Bên trong có khóa riêng nên không hiện ra và không lưu lại. Dùng camera điện thoại quét mã này để mở app.'))); return; }
+  if (x.sp) {
+    const sp = x.sp, n = (gop().find(g => g.ma === sp.ma) || { sl: 0 }).sl;
+    $('phieu').replaceChildren(E('div', { class: 'tem hien' }, oAnh(sp, { onclick: () => moChiTiet(sp), 'aria-label': 'Xem chi tiết ' + sp.ma }),
+      E('div', {}, E('div', { class: 'ma' }, sp.ma), E('div', { class: 'ten' }, sp.ten || 'Chưa có tên'), E('div', { class: 'cach' }, E('b', {}, n ? 'Đã ghi ' + n + ' món' : 'Đã bỏ ra'), ' – ' + tenMa(x))),
+      E('div', { class: 'hang' }, n > 0 && E('button', { class: 'nut', type: 'button', onclick: () => { doiSl(sp.ma, -1); veMa(x); } }, 'Bớt 1'), E('button', { class: 'nut', type: 'button', onclick: () => moChiTiet(sp) }, 'Xem chi tiết')))); return;
+  }
+  const host = x.link ? new URL(x.link).hostname.replace(/^www\./, '') : '';
+  $('phieu').replaceChildren(E('div', { class: 'maDoc hien' }, E('p', { class: 'loai' }, E('b', {}, tenMa(x)), host ? 'Link tới ' + host : x.kieu === 'vandon' ? 'Có vẻ là mã vận đơn' : x.hai ? 'Không phải hàng trong danh mục' : 'Chưa có trong danh mục'), noiDung(x.t), nutMa(x)));
+}
+nd.addEventListener('ma', e => {
+  const x = e.detail; if (dayMa) return; if (x.sp) ghiSo(x.sp.ma, 'vach');
+  else if (x.kieu !== 'rieng') { const cu = soMa.find(y => y.t === x.t); if (cu) { cu.n++; cu.luc = x.luc; } else soMa.push({ t: x.t, f: x.f, hai: x.hai, link: x.link, k: x.kieu, luc: x.luc, n: 1 }); if (soMa.length > 2000) soMa = soMa.slice(-2000); luuMa(); }
+  keu(true); if (caiDat.rung && navigator.vibrate) navigator.vibrate(x.sp ? 40 : [25, 40, 25]); $('khungNgam').classList.add('chop'); setTimeout(() => $('khungNgam').classList.remove('chop'), 260); veMa(x);
+});
+/** Mã vạch lạ trên hộp: chọn đúng món một lần, từ đó quét là ra */
+function ganMa(x) {
+  const gan = gop().slice(0, 12).map(g => nd.mon(g.ma)).filter(Boolean), kq = E('div', { class: 'luoi' }), o = E('input', { type: 'text', placeholder: 'Gõ mã, tên hoặc số model', 'aria-label': 'Tìm món hàng', autocomplete: 'off', autocapitalize: 'characters' });
+  const chon = async sp => { await nd.hocVach(x.t, sp.ma); soMa = soMa.filter(y => y.t !== x.t); luuMa(); ghiSo(sp.ma, 'vach'); dongHop(); bao('Từ giờ quét mã này là ra ' + sp.ma); if (quetMa && !$('tSoi').hidden) veMa({ ...x, sp, kieu: 'hang' }); };
+  const ve = () => { const q = o.value.trim(), ds = q ? nd.tim(q, 60) : gan; kq.replaceChildren(...ds.map(sp => the(sp, chon)), ds.length ? '' : E('p', { class: 'phu' }, q ? 'Không thấy mã nào khớp. Thử gõ ít chữ hơn.' : 'Gõ mã hoặc tên món đang cầm trên tay.')); };
+  o.addEventListener('input', ve); ve(); moHop('Mã vạch này của món nào?', E('p', { class: 'phu' }, x.t), o, kq);
+}
+function luuMa() { nho.ghi('soMa', soMa); veSoMa(); }
+function veSoMa() {
+  if ($('tSo').hidden) return; if (!soMa.length) { $('maDs').replaceChildren(); return; }
+  const ds = [...soMa].sort((a, b) => b.luc - a.luc), xem = x => moHop(tenMa(x), noiDung(x.t), nutMa(x), E('button', { class: 'nut nhe', type: 'button', onclick: () => { soMa = soMa.filter(y => y !== x); luuMa(); dongHop(); } }, 'Xóa khỏi danh sách'));
+  $('maDs').replaceChildren(E('h3', {}, 'Mã khác đã quét'), ...ds.slice(0, 200).map(x => E('button', { class: 'dongMa', type: 'button', onclick: () => xem(x) }, E('b', {}, x.t), E('small', {}, [tenMa(x), x.n > 1 ? x.n + ' lần' : '', new Date(x.luc).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })].filter(Boolean).join(', ')))),
+    E('div', { class: 'hang' }, E('button', { class: 'nut', type: 'button', onclick: () => navigator.clipboard.writeText([['Nội dung', 'Loại', 'Số lần', 'Lần cuối'], ...ds.map(x => [x.t.replace(/\s+/g, ' '), tenMa(x), x.n, new Date(x.luc).toLocaleString('vi-VN')])].map(r => r.join('\t')).join('\n')).then(() => bao('Đã chép, dán thẳng vào Google Sheet được')).catch(() => bao('Máy không cho chép')) }, 'Chép các mã này'), E('button', { class: 'nut nhe', type: 'button', onclick: () => moHop('Xóa hết mã khác đã quét?', E('p', {}, 'Danh sách hàng đã nhận vẫn giữ nguyên.'), E('div', { class: 'hang' }, E('button', { class: 'nut', type: 'button', onclick: dongHop }, 'Giữ lại'), E('button', { class: 'nut nhe', type: 'button', onclick: () => { soMa = []; luuMa(); dongHop(); } }, 'Xóa hết'))) }, 'Xóa hết')));
+}
+
 function tiep() { nd.boQua(); hien = { kieu: '' }; veTrong(); }
 
 let nhacTruoc = '', nhacLuc = 0;
@@ -157,13 +213,14 @@ nd.addEventListener('trangthai', e => {
   if (caiDat.den && x.toi && denTuDong >= 0 && !$('bDen').hidden && $('bDen').getAttribute('aria-pressed') !== 'true') { if (++denTuDong > 6) { datDen(true); denTuDong = 0; } }
   if (dayMa) { nhac(x.d && x.d.dong > 34 ? 'Giữ yên máy' : ''); return; }
   if (giuTay) return;
+  if (x.tt === 'ma') { veVien(x.goc); if (x.goc) lanCuoi = Date.now(); nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : x.goc ? '' : Date.now() - lanCuoi > 7000 ? 'Đưa mã gần hơn, giữ thẳng và yên' : 'Đưa QR hoặc barcode vào khung'); if (!['ma', 'trong'].includes(hien.kieu)) veTrong(); return; }
   if (x.tt === 'giu') { nhac(''); veGiu(x.giu); cuoiGiu = { ma: x.giu.ma, luc: Date.now() }; }
   else if (x.tt === 'doan' || x.tt === 'la') { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : x.d.dong > 34 ? 'Giữ yên' : x.doc ? 'Đang đọc chữ trên hộp' : x.tt === 'la' ? 'Chưa nhận ra, thử xoay mặt khác' : 'Đang nhận'); veDoan(x); lanCuoi = Date.now(); }
   else { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : 'Đưa món hàng vào khung'); if (hien.kieu !== 'doan' || Date.now() - lanCuoi > 900) veTrong(); }
 });
 let cuoiGiu = { ma: '', luc: 0 }, lanCuoi = 0, tocDo = 0, giuTay = false, dongCuoi = null;
 nd.addEventListener('nhan', e => {
-  const n = e.detail; if (dayMa || giuTay) return;
+  const n = e.detail; if (dayMa || giuTay || quetMa) return;      // đang quét mã thì sự kiện 'ma' lo phần ghi sổ
   if (n.ma === cuoiGiu.ma && Date.now() - cuoiGiu.luc < 2500) return;          // món cũ vừa lệch khung rồi quay lại, không ghi hai lần
   dongCuoi = ghiSo(n.ma, n.nguon); keu(n.nguon === 'vach'); if (caiDat.rung && navigator.vibrate) navigator.vibrate(n.nguon === 'vach' ? 40 : [30, 50, 30]);
 });
@@ -226,7 +283,7 @@ async function hoiGemini(nut, kq) {
 }
 
 /* ---------- dạy máy ---------- */
-function batDay(sp) { dayMa = sp; dongHop(); chuyen('tSoi'); nd.boQua(); hien = { kieu: '' }; veDay(); }
+function batDay(sp) { if (quetMa) datQuetMa(false); dayMa = sp; dongHop(); chuyen('tSoi'); nd.boQua(); hien = { kieu: '' }; veDay(); }
 function veDay() {
   const sp = dayMa, n = nd.daDay.filter(x => x.ma === sp.ma).length; hien = { kieu: 'day' };
   $('phieu').replaceChildren(E('div', { class: 'tem' }, oAnh(sp),
@@ -256,7 +313,7 @@ function doiSl(ma, d) {
 function veSo() {
   const g = gop(), tong = g.reduce((a, x) => a + x.sl, 0); $('soDem').hidden = !tong; $('soDem').textContent = tong;
   $('soTom').textContent = tong ? `${tong} món, ${g.length} mã` : ''; $('soNut').hidden = !tong;
-  if ($('tSo').hidden) return;
+  veSoMa(); if ($('tSo').hidden) return;
   $('soDs').replaceChildren(...(g.length ? g.map(x => {
     const sp = nd.mon(x.ma) || { ma: x.ma, ten: 'Mã không còn trong danh mục', coAnh: false };
     return E('div', { class: 'dong' }, oAnh(sp, sp.i != null ? { onclick: () => moChiTiet(sp), 'aria-label': 'Xem ' + sp.ma } : {}), E('div', {}, E('b', {}, sp.ma), E('div', { class: 'ten' }, sp.ten), E('small', {}, new Date(x.luc).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }))),
@@ -311,8 +368,10 @@ $('bAnh').onclick = () => $('tep').click();
 $('tep').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return; bao('Đang xem ảnh');
   try {
-    const r = await nd.nhanAnh(f), u = URL.createObjectURL(f), a = E('span', { class: 'anh toAnh' }, E('img', { src: u, alt: 'Ảnh vừa chọn' }));
-    moHop(r.p > .9 && r.co ? 'Nhiều khả năng là ' + r.ung[0].ma : r.co ? 'Có thể là' : 'Chưa chắc, gần giống nhất', a, E('div', { class: 'luoi' }, r.ung.map(x => the(x.sp, moChiTiet))));
+    const [ma, r] = await Promise.all([nd.docMaAnh(f).catch(() => []), nd.nhanAnh(f)]), u = URL.createObjectURL(f), a = E('span', { class: 'anh toAnh' }, E('img', { src: u, alt: 'Ảnh vừa chọn' })), co = ma.filter(x => x.sp), khac = ma.filter(x => !x.sp && x.t);
+    if (co.length || (quetMa && ma.length)) moHop(co.length ? 'Đọc được ' + [...new Set(co.map(x => x.sp.ma))].join(', ') : 'Mã trong ảnh', a, co.length > 0 && E('div', { class: 'luoi' }, [...new Map(co.map(x => [x.sp.ma, x.sp])).values()].map(sp => the(sp, moChiTiet))), ...khac.flatMap(x => [E('p', { class: 'phu' }, tenMa(x)), noiDung(x.t), nutMa(x)]), !co.length && !khac.length && E('p', { class: 'phu' }, 'Đây là mã cài app, bên trong có khóa riêng nên không hiện ra.'));
+    else if (quetMa) moHop('Không thấy mã nào trong ảnh', a, E('p', { class: 'phu' }, 'Chọn ảnh chụp gần, rõ nét và đủ bốn cạnh của mã.'));
+    else moHop(r.p > .9 && r.co ? 'Nhiều khả năng là ' + r.ung[0].ma : r.co ? 'Có thể là' : 'Chưa chắc, gần giống nhất', a, E('div', { class: 'luoi' }, r.ung.map(x => the(x.sp, moChiTiet))), ...khac.flatMap(x => [E('p', { class: 'phu' }, tenMa(x) + ' trong ảnh'), noiDung(x.t), nutMa(x)]));
   } catch (er) { bao('Không đọc được ảnh này'); }
 };
 

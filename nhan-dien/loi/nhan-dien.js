@@ -4,6 +4,7 @@
  *   const nd = new NhanDien();
  *   await nd.mo('MA-TRUY-CAP', p => console.log(p.phanTram));
  *   nd.addEventListener('nhan', e => console.log(e.detail));    // chắc chắn là món gì: { ma, nguon, doTin, luc, sp }
+ *   nd.addEventListener('ma', e => ...);                        // chế độ quét mã (nd.cheDoMa(true)): mỗi QR / barcode đọc được { t, f, kieu, sp }
  *   nd.addEventListener('trangthai', e => ...);                 // từng khung: { tt, ung, sang, dong }
  *   nd.batDau(video, () => ({ x, y, w, h }));                   // khung ngắm, toạ độ theo điểm ảnh của video
  *
@@ -84,7 +85,7 @@ export class NhanDien extends EventTarget {
   constructor() {
     super();
     this.sp = []; this.chiSo = new Map(); this.vach = new Map(); this.pb = null;
-    this._cho = new Map(); this._lan = 0; this._chay = false; this._anh = new Map(); this._goi = new Map();
+    this._cho = new Map(); this._choMa = new Map(); this._lan = 0; this.quetMa = false; this._chay = false; this._anh = new Map(); this._goi = new Map();
     this._xoa();
   }
 
@@ -281,7 +282,7 @@ export class NhanDien extends EventTarget {
     if (!this._chay) return;
     const v = this.video;
     if (v.readyState >= 2 && v.videoWidth && !document.hidden) {
-      try { if (!this._banHinh) this._guiHinh(); if (!this._banVach) this._guiVach(); } catch (e) { this.dispatchEvent(new CustomEvent('loi', { detail: e })); }
+      try { if (!this._banHinh && !this.quetMa) this._guiHinh(); if (!this._banVach) this._guiVach(); } catch (e) { this.dispatchEvent(new CustomEvent('loi', { detail: e })); }
     }
     this._hen = setTimeout(() => this._vong(), 30);
   }
@@ -379,17 +380,19 @@ export class NhanDien extends EventTarget {
   _phat(x) { this.dispatchEvent(new CustomEvent('trangthai', { detail: x })); }
 
   _guiVach() {
-    const v = this.video, k = this.khung(); if (!k) return;
+    const v = this.video, k = this.khung(), qm = this.quetMa; if (!k) return;
     // lấy dải rộng hơn khung ngắm để tem lệch vẫn đọc được
-    const w0 = Math.min(v.videoWidth, k.w * 1.25), h0 = Math.min(v.videoHeight, k.h * 1.05), x0 = Math.max(0, Math.min(v.videoWidth - w0, k.x + (k.w - w0) / 2)), y0 = Math.max(0, Math.min(v.videoHeight - h0, k.y + (k.h - h0) / 2));
-    const s = Math.min(1, 1000 / Math.max(w0, h0)), w = Math.round(w0 * s), h = Math.round(h0 * s), g = this._ve('Vach', w, h);
+    const w0 = Math.min(v.videoWidth, k.w * 1.25), h0 = Math.min(v.videoHeight, k.h * (qm ? 1.25 : 1.05)), x0 = Math.max(0, Math.min(v.videoWidth - w0, k.x + (k.w - w0) / 2)), y0 = Math.max(0, Math.min(v.videoHeight - h0, k.y + (k.h - h0) / 2));
+    const s = Math.min(1, (qm ? 1400 : 1000) / Math.max(w0, h0)), w = Math.round(w0 * s), h = Math.round(h0 * s), g = this._ve('Vach', w, h);
     g.drawImage(v, x0, y0, w0, h0, 0, 0, w, h);
-    const im = g.getImageData(0, 0, w, h); this._banVach = true; this._luotVach = (this._luotVach || 0) + 1; this.thoVach.postMessage({ lan: ++this._lan, rgba: im.data, w, h, nhe: this._luotVach % 3 !== 0 }, [im.data.buffer]);
+    const im = g.getImageData(0, 0, w, h); this._banVach = true; this._luotVach = (this._luotVach || 0) + 1;
+    if (qm) { let t = 0, n = 0; for (let i = 0; i < im.data.length; i += 4 * 997) { t += .3 * im.data[i] + .59 * im.data[i + 1] + .11 * im.data[i + 2]; n++; } this._vung = { x0, y0, s, k, sang: t / n }; }
+    this.thoVach.postMessage({ lan: ++this._lan, rgba: im.data, w, h, nhe: this._luotVach % 3 !== 0, muc: qm ? [0, 1, 0, 2][this._luotVach % 4] : null, qm }, [im.data.buffer]);
   }
   /** Thợ đọc mã vạch hỏng (thường do rớt mạng lúc tải) thì tự dựng lại, tối đa 3 lần */
   _moThoVach() {
     const w = this.thoVach = new Worker(new URL('tho-ma-vach.js', import.meta.url), { type: 'module' });
-    w.onmessage = e => this._nhanVach(e.data);
+    w.onmessage = e => { const c = this._choMa.get(e.data.lan); if (c) { this._choMa.delete(e.data.lan); c(e.data); } else this._nhanVach(e.data); };
     w.onerror = () => {
       w.terminate(); this._banVach = true; this._vachHong = (this._vachHong || 0) + 1;
       if (this._vachHong <= 3) setTimeout(() => { this._moThoVach(); this._banVach = false; }, 2500 * this._vachHong);
@@ -397,17 +400,63 @@ export class NhanDien extends EventTarget {
     };
   }
   _nhanVach(d) {
-    setTimeout(() => { this._banVach = false; }, d.ma.length ? 40 : Math.max(60, Math.min(400, 1.3 * (d.ms || 0))));
-    if (!this._chay) return;
+    setTimeout(() => { this._banVach = false; }, this.quetMa ? 15 : d.ma.length ? 40 : Math.max(60, Math.min(400, 1.3 * (d.ms || 0))));
+    if (!this._chay) return; if (this.quetMa) { this._nhanMa(d); return; }
     let hit = null, la = '';
-    for (const x of d.ma) { const s = this.timVach(x.t) || this._maTrongQr(x.t); if (s) { hit = s; break; } if (/^\d{8,14}$/.test(x.t)) la = x.t; }
+    for (const x of d.ma) { const s = this.traMa(x.t); if (s) { hit = s; break; } if (/^\d{8,14}$/.test(x.t)) la = x.t; }
     if (hit) {
       this._vachLan = hit.ma === this._vachTruoc ? this._vachLan + 1 : 1; this._vachTruoc = hit.ma; this._vachLuc = performance.now();
       if (this._vachLan >= 2 && (!this.giu || this.giu.i !== hit.i)) this._chot(hit.i, 'vach', 1);
       else if (this.giu && this.giu.i === hit.i && this.giu.nguon !== 'vach') { this.giu.nguon = 'vach'; this.giu.p = 1; }
     } else if (la) { this._laLuc = performance.now(); if (la === this._la) return; this._la = la; this.dispatchEvent(new CustomEvent('vachla', { detail: la })); }
   }
-  _maTrongQr(t) { const m = String(t).toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2}\d{2})(?:$|[^A-Z0-9])/); return m && this.mon(m[1]); }
+  /** Nội dung một QR hoặc barcode → món hàng: barcode tem, mã vạch gốc đã học, mã TOTY viết trong QR, số GTIN nằm trong link */
+  traMa(t) {
+    t = String(t).trim(); let s = this.timVach(t); if (s) return s;
+    for (const x of t.match(/\d{12,40}/g) || []) for (const n of [13, 12]) for (let i = 0; i + n <= x.length; i++) if ((s = this.timVach(x.slice(i, i + n)))) return s;      // GTIN trong link hoặc trong mã GS1
+    // link của nơi khác hay có đoạn 2 chữ 2 số ngẫu nhiên, chỉ tin link của TOTY
+    if (/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^https?:\/\/[^/]*toty/i.test(t)) return null;
+    const m = t.toUpperCase().match(/(?:^|[^A-Z0-9])([A-Z]{2}\d{2})(?:$|[^A-Z0-9])/); return m && this.mon(m[1]);
+  }
+
+  /* ---------- chỉ quét mã: QR, barcode trên tem, hộp, vận đơn ---------- */
+  /** Bật thì nghỉ phần nhận hình, dồn sức máy cho việc đọc mã. Mỗi mã đọc được phát sự kiện 'ma'; mã của hàng trong danh mục phát thêm 'nhan'. */
+  cheDoMa(bat) { this.quetMa = !!bat; this._maThay = new Map(); this._xoa(); }
+  /** { t: nội dung, f: loại mã, hai: mã hai chiều, sp: món hàng hoặc null, kieu: 'hang' | 'link' | 'vandon' | 'rieng' | 'chu', link } */
+  phanMa(t, f) {
+    t = String(t).trim(); const hai = /QR|Matrix|Aztec|PDF/i.test(f), ra = { t, f, hai, sp: null, kieu: 'chu', link: '' };
+    // mã cài đặt của app trả hàng và mã mở app này có khoá bên trong: không hiện, không ghi lại
+    if (/#caidat=/i.test(t) || /(toty-nhan-dien[^#]*|\/nhan-dien\/[^#]*)#./i.test(t)) return { ...ra, t: '', kieu: 'rieng' };
+    ra.sp = this.traMa(t); if (ra.sp) { ra.kieu = 'hang'; return ra; }
+    if (/^https?:\/\//i.test(t)) { try { ra.link = new URL(t).href; ra.kieu = 'link'; } catch (e) {} } else if (/^www\.[^\s]+$/i.test(t)) { ra.link = 'https://' + t; ra.kieu = 'link'; }
+    else if (/^(?=[A-Z0-9-]{10,30}$)[A-Z]{2,6}[A-Z0-9-]*\d{6,}[A-Z0-9-]*$/.test(t) && !/^\d+$/.test(t)) ra.kieu = 'vandon';      // SPXVN…, kiểu chữ đầu số sau của hãng vận chuyển
+    return ra;
+  }
+  _nhanMa(d) {
+    const luc = performance.now(), z = this._vung; if (!z || !this._maThay) return;
+    // nhiều mã cùng lúc: mã của hàng trong danh mục trước, rồi tới mã gần giữa khung nhất
+    const cx = z.k.x + z.k.w / 2, cy = z.k.y + z.k.h / 2, tb = (g, i) => (g[0][i] + g[1][i] + g[2][i] + g[3][i]) / 4;
+    const ds = d.ma.map(x => ({ ...x, g: x.g.map(([a, b]) => [z.x0 + a / z.s, z.y0 + b / z.s]) })).map(x => ({ ...x, dx: Math.abs(tb(x.g, 0) - cx), dy: Math.abs(tb(x.g, 1) - cy) })).filter(x => x.dx < z.k.w * .6 && x.dy < z.k.h * .6).map(x => ({ ...x, hang: !!this.traMa(x.t) })).sort((a, b) => b.hang - a.hang || a.dx + a.dy - b.dx - b.dy), x = ds[0];
+    if (x) {
+      const kd = x.f + ' ' + x.t, hai = /QR|Matrix|Aztec|PDF/i.test(x.f), c = this._maThay.get(kd) || { n: 0, cuoi: -1e9, da: false };
+      if (luc - c.cuoi > 1800) { c.n = 0; c.da = false; }                      // rời khung đủ lâu rồi quay lại thì tính là một lần quét mới
+      c.n++; c.cuoi = luc; this._maThay.set(kd, c);
+      if (!c.da && c.n >= (hai ? 1 : /ITF/.test(x.f) ? 3 : 2)) {               // barcode một chiều phải đọc ra giống nhau ít nhất hai lần
+        c.da = true; const m = { ...this.phanMa(x.t, x.f), luc: Date.now() }; this.dispatchEvent(new CustomEvent('ma', { detail: m }));
+        if (m.sp) this.dispatchEvent(new CustomEvent('nhan', { detail: { ma: m.sp.ma, sp: m.sp, nguon: 'vach', doTin: 1, luc: m.luc } }));
+      }
+    }
+    this._phat({ tt: 'ma', goc: x ? x.g : null, toi: z.sang < 38, d: { sang: z.sang, dong: 0 }, ms: d.ms });
+  }
+  /** Ghi nhớ: mã vạch này là của món nào. Lần sau quét là ra ngay. */
+  async hocVach(v, ma) { const s = this.mon(ma); if (!s) throw new Error('Không có mã ' + ma); v = String(v).trim(); this.vachHoc.set(v, s.ma); await so('readwrite', x => x.put({ v, ma: s.ma, luc: Date.now() }), 'vach').catch(() => {}); return s; }
+  /** Đọc mọi QR, barcode trong một ảnh có sẵn */
+  async docMaAnh(nguon) {
+    const bm = nguon instanceof Blob ? await createImageBitmap(nguon) : nguon, W = bm.width || bm.videoWidth, H = bm.height || bm.videoHeight, s = Math.min(1, 2200 / Math.max(W, H)), w = Math.round(W * s), h = Math.round(H * s), c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(bm, 0, 0, w, h); const im = g.getImageData(0, 0, w, h), lan = ++this._lan;
+    const r = await new Promise(ok => { this._choMa.set(lan, ok); setTimeout(() => { if (this._choMa.delete(lan)) ok({ ma: [] }); }, 15000); this.thoVach.postMessage({ lan, rgba: im.data, w, h, muc: 2 }, [im.data.buffer]); });
+    return [...new Map(r.ma.map(x => [x.t, x])).values()].map(x => this.phanMa(x.t, x.f));
+  }
 
   /** Nhận diện một ảnh tĩnh (chọn từ thư viện máy). Trả về danh sách ứng viên. */
   async nhanAnh(nguon) {

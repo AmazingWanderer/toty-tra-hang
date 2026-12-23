@@ -5,6 +5,11 @@ Web app soi camera để biết món hàng là gì, mã nào. Có hộp hay khô
 - Nhận diện chạy ngay trên máy. Ảnh camera không gửi đi đâu, mất mạng vẫn dùng được sau lần mở đầu.
 - Danh mục, vector mẫu và ảnh mẫu trong `du-lieu/` đã mã hoá AES-256, phải có mã truy cập mới mở được. Không ghi mã truy cập vào kho mã nguồn này.
 
+Hai kiểu soi, đổi bằng nút ngay dưới khung ngắm:
+
+- **Nhận hình**: nhận món hàng bằng hình, kèm đọc mã vạch nếu thấy tem.
+- **Quét mã**: chỉ đọc QR và barcode, nghỉ phần nhận hình nên nhanh. Mã của hàng trong danh mục thì ra món và ghi vào Đã nhận; mã khác (link, vận đơn, mã vạch lạ) thì hiện nội dung để chép, mở link hoặc gán cho một mã hàng. Đọc được cả từ ảnh có sẵn.
+
 ## Cách nhận
 
 1. **Mã vạch** trên tem TOTY hoặc mã vạch gốc đã học: chắc chắn, dùng trước.
@@ -18,7 +23,7 @@ Web app soi camera để biết món hàng là gì, mã nào. Có hộp hay khô
 |---|---|
 | `index.html`, `app.css`, `app.js` | Giao diện |
 | `loi/nhan-dien.js` | Lõi nhận diện, dùng lại được cho app khác |
-| `loi/tho-hinh.js`, `loi/tho-ma-vach.js` | Hai tiến trình chạy nền: hình (kèm đọc chữ) và mã vạch |
+| `loi/tho-hinh.js`, `loi/tho-ma-vach.js` | Hai tiến trình chạy nền: hình (kèm đọc chữ), và QR + mã vạch |
 | `loi/doc-chu.js`, `loi/tra-chu.js` | Dò và đọc chữ trên hộp; khớp chữ với tên hàng, hãng, IP |
 | `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list |
 | `ort/`, `zxing/`, `font/`, `loi/ma-qr.mjs` | Thư viện ngoài: ONNX Runtime Web (MIT), zxing-wasm (MIT), Be Vietnam Pro (OFL), qrcode-generator (MIT) |
@@ -38,4 +43,5 @@ nd.addEventListener('nhan', e => {
   ghiPhieu({ ma, huong: 'ra', luc });               // phần này viết sau
 });
 nd.batDau(video, () => ({ x, y, w, h }));           // khung ngắm theo điểm ảnh của video
+nd.cheDoMa(true);                                   // chỉ quét QR và barcode; mã nào cũng phát sự kiện 'ma' { t, f, kieu, sp }
 ```
