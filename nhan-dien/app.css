@@ -59,6 +59,8 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .duoi [aria-current=page]{color:var(--xanh)}
 .duoi b{position:absolute;top:4px;left:calc(50% + 8px);min-width:20px;padding:0 5px;border-radius:10px;background:var(--hong);color:#fff;font-size:13px;line-height:20px}
 
+#chinh.dangMo .duoi,#chinh.dangMo .tren{pointer-events:none;opacity:.45}
+
 /* Soi */
 .soi{display:grid;grid-template-rows:minmax(0,1fr) clamp(214px,35dvh,288px)}
 .may{position:relative;overflow:hidden;background:#000}
@@ -75,6 +77,8 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .tren{position:absolute;left:12px;right:12px;top:calc(10px + var(--at));display:flex;gap:10px}.gian{flex:1}
 .tron{width:46px;height:46px;display:grid;place-items:center;border:0;border-radius:50%;background:rgb(12 35 64/.62);color:#fff;cursor:pointer;touch-action:manipulation}
 .tron[aria-pressed=true]{background:#ffd84d;color:var(--muc)}
+.loc{height:46px;max-width:46%;padding:0 16px;border:0;border-radius:23px;background:rgb(12 35 64/.62);color:#fff;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;touch-action:manipulation}
+.loc.bat{background:#fff;color:var(--xanh)}
 .mayLoi{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:28px;background:var(--muc);color:#fff;text-align:center}
 
 /* Phiếu kết quả: như tem dán trên hộp, mã to nhất */
@@ -89,8 +93,9 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .tem .hang{grid-column:1/-1;flex-wrap:nowrap}
 .tem.hien{animation:dan .2s ease-out}
 @keyframes dan{from{transform:translateY(14px)}}
-.doan{display:grid;gap:8px;grid-template-rows:auto minmax(0,1fr)}
+.doan{display:grid;gap:8px;grid-template:auto minmax(0,1fr)/minmax(0,1fr)}
 .doan>p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:600}
+.doan>p>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lien{border:0;background:none;padding:4px 0;color:var(--xanh);font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
 .day{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:2px 16px 6px;scroll-snap-type:x proximity;scrollbar-width:none}.day::-webkit-scrollbar{display:none}
 .the{flex:0 0 112px;scroll-snap-align:start;display:grid;align-content:start;gap:2px;padding:6px;border:1.5px solid var(--vien);border-radius:12px;background:#fff;text-align:left;cursor:pointer;touch-action:manipulation}
@@ -117,6 +122,9 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .luoi{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px}
 .luoi .the{flex:none}.luoi .the:first-child{border-color:var(--vien)}.luoi .the .anh{height:96px}
 .luoi p,.luoi>.nut{grid-column:1/-1}.luoi>.nut{justify-self:start}
+
+.dsLoc{display:grid;gap:2px}.dsLoc button{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:46px;padding:0 12px;border:0;border-radius:10px;background:none;text-align:left;font-weight:600;cursor:pointer}
+.dsLoc button:nth-child(odd){background:var(--nen)}.dsLoc small{font-size:14px;font-weight:400;color:var(--mo)}.dsLoc [aria-pressed=true]{background:var(--xanh)!important;color:#fff}.dsLoc [aria-pressed=true] small{color:#fff}
 
 /* Hộp nổi */
 .hop{width:min(520px,100%);max-width:100%;max-height:min(88dvh,820px);margin:auto auto 0;padding:0;border:0;border-radius:22px 22px 0 0;background:var(--giay);color:inherit;overflow:auto;overscroll-behavior:contain}

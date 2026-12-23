@@ -38,19 +38,22 @@ async function layTep(ten, bao) {
   if (k) await k.put(url, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
   return b.buffer;
 }
-async function docPhienBan() {
-  const url = new URL('phien-ban.json', DL).href, k = await kho();
-  try {
-    const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(7000) : undefined });
-    if (!r.ok) throw 0;
-    const t = await r.text(), j = JSON.parse(t);
-    if (k) await k.put(url, new Response(t)).catch(() => {});
-    return j;
-  } catch (e) {
-    const c = k && await k.match(url).catch(() => null);
-    if (c) return c.json();
-    throw new Error('Lần đầu mở app cần có mạng để tải dữ liệu.');
-  }
+/** Lần sau mở thì dùng ngay bản đã có trên máy, việc hỏi máy chủ xem có bản mới chạy ngầm (kho hàng mạng yếu vẫn mở nhanh). */
+async function docPhienBan(khiMoi) {
+  const url = new URL('phien-ban.json', DL).href, k = await kho(), c = k && await k.match(url).catch(() => null), cu = c ? await c.json().catch(() => null) : null;
+  const hoi = async () => {
+    const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }); if (!r.ok) throw 0;
+    const t = await r.text(); return { t, j: JSON.parse(t), nho: () => k ? k.put(url, new Response(t)).catch(() => {}) : null };
+  };
+  if (cu) { hoi().then(m => { if (m.j.ban !== cu.ban) khiMoi(m); }).catch(() => {}); return cu; }
+  try { const m = await hoi(); await m.nho(); return m.j; } catch (e) { throw new Error('Lần đầu mở app cần có mạng để tải dữ liệu.'); }
+}
+/** Khoá giải mã tính rất lâu trên máy yếu nên tính một lần rồi cất trong máy (dạng không xuất ra được) */
+async function layKhoa(ma, kdf) {
+  const hop = viec => new Promise((ok, no) => { const r = indexedDB.open('toty-nd-khoa', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onerror = () => no(r.error); r.onsuccess = () => { const db = r.result, t = db.transaction('k', viec.ghi ? 'readwrite' : 'readonly'), q = viec.ghi ? t.objectStore('k').put(viec.ghi, 'khoa') : t.objectStore('k').get('khoa'); t.oncomplete = () => { db.close(); ok(q.result); }; t.onerror = () => { db.close(); no(t.error); }; }; });
+  const m = chuanMa(ma), cu = await hop({}).catch(() => null);
+  if (cu && cu.ma === m && cu.muoi === kdf.muoi && cu.vong === kdf.vong) return cu.khoa;
+  const khoa = await taoKhoa(ma, kdf); hop({ ghi: { ma: m, muoi: kdf.muoi, vong: kdf.vong, khoa } }).catch(() => {}); return khoa;
 }
 
 /* ---------- sổ nhỏ trên máy (IndexedDB): góc nhìn đã dạy ('day') và mã vạch gốc đã học ('vach') ---------- */
@@ -88,14 +91,15 @@ export class NhanDien extends EventTarget {
   /** Tải + mở dữ liệu, dựng mô hình. tien({ phanTram, buoc }) để vẽ thanh tiến độ. Mã sai thì ném lỗi có .saiMa = true */
   async mo(ma, tien = () => {}) {
     if (!('DecompressionStream' in self) || !crypto.subtle) throw new Error('Trình duyệt quá cũ. Cần iOS 16.4 trở lên hoặc Chrome mới, cập nhật máy rồi mở lại.');
-    const pb = this.pb = await docPhienBan();
+    const pb = this.pb = await docPhienBan(m => this._taiBanMoi(m));
     if (pb.dinhDang > 1) throw new Error('App có bản mới. Đóng hẳn app rồi mở lại để cập nhật.');
-    const khoa = await taoKhoa(ma, pb.kdf);
+    const khoa = await layKhoa(ma, pb.kdf);
     try { await giaiMa(khoa, b64(pb.kdf.thu).buffer); } catch (e) { const l = new Error('Mã truy cập không đúng'); l.saiMa = true; throw l; }
     this._khoa = khoa;
     const tong = pb.mucLuc.b + pb.moHinh.b, da = [0, 0], bao = i => n => { da[i] = n; tien({ phanTram: Math.min(97, Math.round(97 * (da[0] + da[1]) / tong)), buoc: 'tai', mb: (da[0] + da[1]) / 1e6, tongMb: tong / 1e6 }); };
-    const [ml, mh] = await Promise.all([layTep(pb.mucLuc.f, bao(0)), layTep(pb.moHinh.f, bao(1))]);
-    const goi = await giaiNen(await giaiMa(khoa, ml));
+    // dựng mô hình và mở danh mục cùng lúc cho nhanh
+    const mhP = layTep(pb.moHinh.f, bao(1)), thoP = mhP.then(mh => this._moTho(mh)); thoP.catch(() => {});
+    const goi = await giaiNen(await giaiMa(khoa, await layTep(pb.mucLuc.f, bao(0))));
     const dv = new DataView(goi), lj = dv.getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(goi, 4, lj)));
     let p = 4 + lj; p += (4 - p % 4) % 4;
     const mauCua = new Uint16Array(goi.slice(p, p + 2 * J.soMau)); p += 2 * J.soMau; p += (4 - p % 4) % 4;
@@ -108,39 +112,71 @@ export class NhanDien extends EventTarget {
     for (const [v, m] of Object.entries(J.vachPhu || {})) if (!this.vach.has(v)) this._vach(v, this.chiSo.get(m));
     this.nhom = new Int32Array(this.sp.length).fill(-1); (J.sinhDoi || []).forEach((g, k) => g.forEach(i => { this.nhom[i] = k; }));
     tien({ phanTram: 98, buoc: 'mo' });
-    // thợ nhận hình: thử nhiều luồng trước, không được thì một luồng
-    let motLuong = false; try { motLuong = !!localStorage.getItem('nd_motLuong'); } catch (e) {}
-    const luong = self.crossOriginIsolated && !motLuong ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
-    try { await this._moTho(luong, mh, mau, mauCua, J); }
-    catch (e) { if (luong === 1) throw e; try { localStorage.setItem('nd_motLuong', '1'); } catch (q) {} await this._moTho(1, mh, mau, mauCua, J); }
-    this._moThoVach();
+    await thoP; const mh = await mhP; this._mauGoi = { viec: 'mau', mau, mauCua, soMa: J.sp.length, chieu: J.chieu, vat: J.hc.vat }; this.thoHinh.postMessage(this._mauGoi);
+    this._moThoVach(); this._loc = null;
     const het = (await so('readonly', s => s.getAll()).catch(() => [])) || [];
     this.daDay = het.filter(x => x.ban === pb.moHinh.f);
     this.vachHoc = new Map(((await so('readonly', s => s.getAll(), 'vach').catch(() => [])) || []).map(x => [x.v, x.ma]));
     await this._napDay();
     tien({ phanTram: 100, buoc: 'xong' }); this._don(); this._chuyenDay(het.filter(x => x.ban !== pb.moHinh.f)).catch(() => {});
+    this._nen = (async () => { await this._moChu().catch(e => { this.loiChu = e.message; }); await this._thuGpu(mh).catch(() => {}); })();
     return this;
   }
   async _don() {
-    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f)]);
+    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f), ...(this.pb.chu ? [this.pb.chu.do.f, this.pb.chu.doc.f] : []), ...(this._giuThem || [])]);
     for (const q of await k.keys()) if (!giu.has(q.url.split('/').pop())) await k.delete(q);
   }
   _vach(v, i) { this.vach.set(v, i); if (/^0\d{12}$/.test(v)) this.vach.set(v.slice(1), i); if (/^\d{12}$/.test(v)) this.vach.set('0' + v, i); }
-  _moTho(luong, mh, mau, mauCua, J) {
+  /** Có bản dữ liệu mới trên máy chủ: tải ngầm cho đủ rồi mới ghi nhận, lần mở sau dùng ngay */
+  async _taiBanMoi(m) {
+    if (m.j.dinhDang > 1) return; try { await Promise.all([m.j.mucLuc, m.j.moHinh, ...(m.j.chu ? [m.j.chu.do, m.j.chu.doc] : [])].map(x => layTep(x.f))); } catch (e) { return; }
+    this._giuThem = [m.j.mucLuc.f, m.j.moHinh.f, ...(m.j.chu ? [m.j.chu.do.f, m.j.chu.doc.f] : [])]; await m.nho(); this.dispatchEvent(new CustomEvent('banmoi', { detail: m.j }));
+  }
+  /** Thợ nhận hình: thử nhiều luồng trước, không được thì một luồng */
+  async _moTho(mh) {
+    let motLuong = false; try { motLuong = !!localStorage.getItem('nd_motLuong'); } catch (e) {}
+    const luong = self.crossOriginIsolated && !motLuong ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1, dat = (r, n) => { this.thoHinh = r.w; this._mauThu = r.v; this.soLuong = n; this.may = 'cpu'; this.coChu = false; r.w.onmessage = q => this._nhanTho(q.data); };
     this.thoHinh && this.thoHinh.terminate();
-    const w = this.thoHinh = new Worker(new URL('tho-hinh.js', import.meta.url), { type: 'module' });
-    this.soLuong = luong;
+    try { dat(await this._dungTho({ luong, gpu: false }, mh, luong > 1 ? 25000 : 90000), luong); }
+    catch (e) { if (luong === 1) throw e; try { localStorage.setItem('nd_motLuong', '1'); } catch (q) {} dat(await this._dungTho({ luong: 1, gpu: false }, mh, 90000), 1); }
+  }
+  _dungTho(kieu, mh, hanMs) {
+    const w = new Worker(new URL('tho-hinh.js', import.meta.url), { type: 'module' });
     return new Promise((ok, no) => {
-      const han = setTimeout(() => no(new Error('Máy không dựng được bộ nhận diện (quá thời gian)')), luong > 1 ? 25000 : 90000);
-      w.onerror = e => { clearTimeout(han); no(new Error(e.message || 'Trình duyệt này không chạy được bộ nhận diện')); };
-      w.onmessage = e => {
-        const d = e.data;
-        if (d.viec === 'mo') { clearTimeout(han); if (d.loi) no(new Error(d.loi)); else { w.onerror = null; w.onmessage = q => this._nhanTho(q.data); ok(); } }
-      };
-      w.postMessage({ viec: 'mo', luong, moHinh: new Uint8Array(mh), mau, mauCua, soMa: J.sp.length, chieu: J.chieu });
+      const hong = l => { clearTimeout(han); w.terminate(); no(l); }, han = setTimeout(() => hong(new Error('Máy không dựng được bộ nhận diện (quá thời gian)')), hanMs);
+      w.onerror = e => hong(new Error(e.message || 'Trình duyệt này không chạy được bộ nhận diện'));
+      w.onmessage = e => { const d = e.data; if (d.viec !== 'mo') return; if (d.loi) return hong(new Error(d.loi)); clearTimeout(han); w.onerror = null; ok({ w, v: d.v, ms: d.ms }); };
+      w.postMessage({ viec: 'mo', ...kieu, moHinh: new Uint8Array(mh) });
     });
   }
-  _hoi(d, chuyen) { return new Promise((ok, no) => { const lan = ++this._lan; this._cho.set(lan, { ok, no }); this.thoHinh.postMessage({ ...d, lan }, chuyen || []); }); }
+  /** Bộ đọc chữ trên hộp: tải và dựng ngầm sau khi app đã soi được */
+  async _moChu(w = this.thoHinh) {
+    const c = this.pb.chu, J = this.J; if (!c || !J.chu) return;
+    if (!this._tepChu) this._tepChu = Promise.all([layTep(c.do.f), layTep(c.doc.f)]).catch(e => { this._tepChu = null; throw e; });
+    const [a, b] = await this._tepChu;
+    if (!this._dsChu) this._dsChu = this.sp.map((s, i) => ({ ma: s.ma, ten: s.ten, brand: s.brand, ip: s.ip, model: s.model, chu: J.chu[i] || '' }));
+    await this._hoi({ viec: 'moChu', do: new Uint8Array(a), doc: new Uint8Array(b), chu: J.kyTu, ds: this._dsChu, khac: J.khac, hc: J.hc.chu }, [], w);
+    if (w === this.thoHinh) this.coChu = true;
+  }
+  /** Thử chạy bằng chip đồ hoạ (WebGPU). Chỉ chuyển sang khi ra đúng kết quả như cũ và nhanh hơn rõ. Lần thử làm sập trang thì lần sau không thử nữa. */
+  async _thuGpu(mh) {
+    const kho = { doc: () => { try { return localStorage.getItem('nd_gpu') || ''; } catch (e) { return ''; } }, ghi: v => { try { localStorage.setItem('nd_gpu', v); } catch (e) {} } }, cu = kho.doc(), dau = this.pb.moHinh.f;
+    if (!navigator.gpu || cu === 'thu2' || cu === 'khong:' + dau) return;
+    if (!await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => null)) return;
+    if (!cu.startsWith('co:')) await new Promise(s => setTimeout(s, 2500));       // lần đầu: để app soi êm một lúc rồi mới thử
+    kho.ghi(cu === 'thu' ? 'thu2' : 'thu'); let r;
+    try { r = await this._dungTho({ luong: this.soLuong, gpu: true }, mh, 40000); }
+    catch (e) { kho.ghi('khong:' + dau); return; }
+    const cpu = this._msCpu || 1e9;
+    if (giong(r.v, this._mauThu) < .995 || r.ms > cpu * .8) { r.w.terminate(); kho.ghi('khong:' + dau); return; }
+    const w = r.w; w.onmessage = q => this._nhanTho(q.data); w.postMessage(this._mauGoi);
+    if (this.coChu) await this._moChu(w).catch(() => { this.coChu = false; });
+    while (this._banHinh || this._banChu) await new Promise(s => setTimeout(s, 15));      // đợi khung đang xét xong rồi mới đổi
+    const cuTho = this.thoHinh; this.thoHinh = w; this.may = 'gpu'; this._moi = true;
+    await this._napDay(); if (this._loc) this._hoi({ viec: 'loc', loc: this._loc }).catch(() => {});
+    setTimeout(() => cuTho.terminate(), 500); kho.ghi('co:' + dau); this.dispatchEvent(new CustomEvent('doimay', { detail: { may: 'gpu', ms: r.ms, truoc: cpu } }));
+  }
+  _hoi(d, chuyen, w = this.thoHinh) { return new Promise((ok, no) => { const lan = ++this._lan; this._cho.set(lan, { ok, no }); w.postMessage({ ...d, lan }, chuyen || []); }); }
   _nhanTho(d) { const c = this._cho.get(d.lan); if (c) { this._cho.delete(d.lan); d.loi ? c.no(new Error(d.loi)) : c.ok(d); } }
 
   /* ---------- tra cứu ---------- */
@@ -154,6 +190,18 @@ export class NhanDien extends EventTarget {
     this._chu.forEach((c, i) => { if (tu.every(t => c.includes(t))) { const s = this.sp[i], m = bo(s.ma); ra.push([(m === tu[0] ? 100 : m.startsWith(tu[0]) ? 50 : 0) + (s.model && bo(s.model) === tu[0] ? 80 : 0) + (s.coAnh ? 1 : 0), s]); } });
     return ra.sort((a, b) => b[0] - a[0]).slice(0, toiDa).map(x => x[1]);
   }
+
+  /** Chỉ tìm trong một hãng (khoa = 'brand') hoặc một IP (khoa = 'ip'). Bỏ trống là tìm tất cả. */
+  async datLoc(khoa, ten) {
+    this.loc = khoa ? { khoa, ten } : null; this._loc = khoa ? Uint8Array.from(this.sp, x => x[khoa] === ten ? 1 : 0) : null;
+    await this._hoi({ viec: 'loc', loc: this._loc }); this._xoa();
+  }
+  /** Mọi mã của dòng hàng { ip, brand } (có IP thì theo IP), mã giống món đang soi nhất đứng trước */
+  async xepDong(dg, toiDa = 200) {
+    const khoa = dg.ip ? 'ip' : 'brand', r = await this._hoi({ viec: 'xep', loc: Uint8Array.from(this.sp, x => x[khoa] === dg[khoa] ? 1 : 0), k: toiDa });
+    return r.top.map(x => this.sp[x[0]]);
+  }
+  soMaDong(dg) { const khoa = dg.ip ? 'ip' : 'brand'; if (!this._demDong) this._demDong = new Map(); const kk = khoa + ':' + dg[khoa]; if (!this._demDong.has(kk)) this._demDong.set(kk, this.sp.reduce((a, x) => a + (x[khoa] === dg[khoa]), 0)); return this._demDong.get(kk); }
 
   /** Ảnh mẫu của một mã (blob URL). Ảnh nằm trong các gói mã hoá ~1 MB, tải khi cần rồi nhớ trên máy. */
   async anh(sp) {
@@ -224,7 +272,9 @@ export class NhanDien extends EventTarget {
   }
   dung() { this._chay = false; clearTimeout(this._hen); }
   /** Bỏ món đang giữ để soi món khác ngay */
-  _xoa() { this.giu = null; this._thayLuc = 0; this._chuoi = 0; this._truoc = -1; this._mat = 0; this._moi = true; this._vachTruoc = ''; this._vachLan = 0; this._bo1 = 0; }
+  _xoa() { this.giu = null; this._thayLuc = 0; this._chuoi = 0; this._truoc = -1; this._mat = 0; this._moi = true; this._vachTruoc = ''; this._vachLan = 0; this._bo1 = 0; this._canhMoi(); }
+  /** Sang một món khác: quên chữ đã đọc, tính lại thời gian đứng yên */
+  _canhMoi() { this._canh = (this._canh || 0) + 1; this._canhLuc = performance.now(); this._lanChu = 0; this._chuLuc = 0; this._chu1 = null; this._yen = 0; }
   boQua() { this._xoa(); }
 
   _vong() {
@@ -233,7 +283,7 @@ export class NhanDien extends EventTarget {
     if (v.readyState >= 2 && v.videoWidth && !document.hidden) {
       try { if (!this._banHinh) this._guiHinh(); if (!this._banVach) this._guiVach(); } catch (e) { this.dispatchEvent(new CustomEvent('loi', { detail: e })); }
     }
-    this._hen = setTimeout(() => this._vong(), 45);
+    this._hen = setTimeout(() => this._vong(), 30);
   }
   _ve(ten, w, h) {
     const c = this['_c' + ten] || (this['_c' + ten] = document.createElement('canvas')); if (c.width !== w) c.width = w; if (c.height !== h) c.height = h;
@@ -256,21 +306,49 @@ export class NhanDien extends EventTarget {
       g.drawImage(this.video, k.x + (k.w - w) / 2, k.y + (k.h - h) / 2, w, h, 0, 0, N, N);
       const im = g.getImageData(0, 0, N, N), d = this._do(im.data), moi = this._moi; this._moi = false;
       const r = await this._hoi({ viec: 'soi', rgba: im.data, moi, k: 14 }, [im.data.buffer]);
+      if (this.may !== 'gpu') this._msCpu = this._msCpu ? this._msCpu * .8 + r.ms * .2 : r.ms;
+      if (r.giong < .62 && !moi) { this._canhMoi(); this._chuoi = 0; } else if (d.dong < 26) this._yen++;
       if (this._chay) this._quyet(r, d);
     } catch (e) { this.dispatchEvent(new CustomEvent('loi', { detail: e })); await new Promise(s => setTimeout(s, 400)); }
     this._banHinh = false;
   }
-  /** Xác suất đúng của mã đứng đầu, hiệu chỉnh từ bài đo lúc huấn luyện */
-  _tin(top) {
-    const h = this.hc, [m, s1] = top[0], n1 = this.nhom[m]; let s2 = -1;
+  /** Khung ảnh lớn trong khung ngắm → đọc chữ trên hộp (hãng, IP, tên dòng, số model). Chỉ chạy khi hình chưa đủ chắc. */
+  async _guiChu() {
+    const v = this.video, k = this.khung(); if (!k || k.w < 60) return;
+    this._banChu = true; this._lanChu++; const canh = this._canh;
+    try {
+      const s = Math.min(1, 1000 / Math.max(k.w, k.h)), w = Math.round(k.w * s), h = Math.round(k.h * s), g = this._ve('Chu', w, h); g.drawImage(v, k.x, k.y, k.w, k.h, 0, 0, w, h);
+      const im = g.getImageData(0, 0, w, h), r = await this._hoi({ viec: 'chu', rgba: im.data, w, h, tuy: this._lanChu === 1 ? { canh: 640, toi: 9 } : { canh: 800, toi: 14 } }, [im.data.buffer]);
+      if (canh === this._canh && !r.cu) { this._chu1 = r; this._chuLuc = performance.now(); this.dispatchEvent(new CustomEvent('chu', { detail: r })); }
+    } catch (e) { this._lanChu = 9; }
+    this._banChu = false;
+  }
+  /** Hãng / IP thấy trên hộp: ưu tiên chữ đọc được, không có chữ thì theo các mã giống nhất về hình */
+  _dong(top) {
+    const c = this._chu1, h = this.hc, ra = { ip: '', brand: '', nguon: '' };
+    if (c && c.ip && c.ip.diem >= .9 && c.ip.cach >= .35) { ra.ip = c.ip.ten; ra.nguon = 'chu'; }
+    if (c && c.brand && c.brand.diem >= .9 && c.brand.cach >= .35) { ra.brand = c.brand.ten; ra.nguon = 'chu'; }
+    if (!ra.nguon && top.length && top[0][1] >= h.nguong - .08) {
+      const gom = khoa => { const m = new Map(); let t = 0; for (const x of top) { const w = Math.exp((x[1] - top[0][1]) / .05), g = this.sp[x[0]][khoa]; t += w; m.set(g, (m.get(g) || 0) + w); } const [g, w] = [...m].sort((p, q) => q[1] - p[1])[0]; return w / t > .8 ? g : ''; };
+      ra.ip = gom('ip'); ra.brand = gom('brand'); if (ra.ip || ra.brand) ra.nguon = 'hinh';
+    }
+    return ra;
+  }
+  /** Xác suất đúng của mã đứng đầu, hiệu chỉnh từ bài đo lúc huấn luyện (có chữ thì dùng bộ số riêng) */
+  _tin(top, coChu) {
+    const h = coChu && this.hc.tinChu ? this.hc.tinChu : this.hc, [m, s1] = top[0], n1 = this.nhom[m]; let s2 = -1;
     for (let i = 1; i < top.length; i++) if (n1 < 0 || this.nhom[top[i][0]] !== n1) { s2 = top[i][1]; break; }
-    return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= h.nguong, s1, s2 };
+    if (s2 < .35) s2 = .35;                                  // lọc còn ít mã thì khoảng cách điểm không còn nói lên gì
+    return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= this.hc.nguong, s1, s2 };
   }
   _quyet(r, d) {
-    const top = r.top, t = this._tin(top), m = top[0][0], h = this.hc, na = r.na || [];
-    // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm thì không tự chốt mà để người chọn
-    const sinhDoi = this.nhom[m] >= 0 || top.some((x, i) => i > 0 && na[i] >= h.naNa && x[1] > t.s1 - h.cachNa);
-    const ung = top.filter((x, i) => x[1] > t.s1 - h.bien || (na[i] >= h.naNa && x[1] > t.s1 - h.cachNa)).slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] }));
+    const top = r.top, t = this._tin(top, r.coChu), m = top[0][0], h = this.hc, na = r.na || [], mon = r.mon ?? 1;
+    if (mon < .3 && !r.coChu) t.co = false;                 // khung trống: cảnh nền giống mã nào cũng bỏ qua
+    // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm hình thì không tự chốt mà để người chọn,
+    // trừ khi đọc được đúng con số của mã này trên hộp
+    const nguongSo = (h.chu && h.chu.hon) || 3, hon = i => !!r.so && r.so[0] - r.so[i] >= nguongSo, sat = (x, i) => i > 0 && (na[i] >= h.naNa || (this.nhom[m] >= 0 && this.nhom[x[0]] === this.nhom[m])) && x[2] > top[0][2] - h.cachNa && !hon(i);
+    const sinhDoi = top.some(sat) || (this.nhom[m] >= 0 && !(r.so && r.so[0] >= nguongSo));
+    const ung = top.filter((x, i) => x[1] > t.s1 - h.bien || sat(x, i)).slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] }));
     const toi = d.sang < 38;
     if (this.giu) {
       // đang giữ một món: chỉ nhả khi món đó rời khung
@@ -281,10 +359,16 @@ export class NhanDien extends EventTarget {
       if ((this._mat >= 2 && performance.now() - this._thayLuc > 700) || (this._bo1 >= 3 && this.giu.nguon !== 'vach')) { this._xoa(); this._phat({ tt: 'soi', ung: [], d, toi, ms: r.ms }); return; }
       this._phat({ tt: 'giu', giu: this.giu, ung, d, toi, ms: r.ms, v: r.v }); return;
     }
-    if (!t.co) { this._chuoi = 0; this._truoc = -1; this._phat({ tt: 'trong', ung: [], d, toi, ms: r.ms, s1: t.s1 }); return; }
-    this._chuoi = m === this._truoc ? this._chuoi + 1 : 1; this._truoc = m;
-    if (!sinhDoi && t.p >= h.chac && this._chuoi >= 3 && d.dong < 34) { this._chot(m, 'hinh', t.p, ung, d, r); return; }
-    this._phat({ tt: 'doan', ung, p: t.p, sinhDoi, d, toi, ms: r.ms, s1: t.s1, v: r.v });
+    this._chuoi = t.co && m === this._truoc ? this._chuoi + 1 : t.co ? 1 : 0; this._truoc = t.co ? m : -1;
+    // càng chắc thì càng ít phải nhìn lại
+    if (t.co && !sinhDoi && d.dong < 34 && (h.bac || [[3, h.chac]]).some(([n, p]) => this._chuoi >= n && t.p >= p && (n > 1 || d.dong < 20))) { this._chot(m, r.coChu ? 'chu' : 'hinh', t.p, ung, d, r); return; }
+    // hình chưa đủ chắc và máy đã đứng yên: đọc chữ trên hộp
+    if (this.coChu && !this._banChu && !toi && this._yen >= 2 && this._lanChu < 3 && performance.now() - this._canhLuc > (t.co ? 250 : mon > .3 ? 500 : 1500) && performance.now() - this._chuLuc > 900 * this._lanChu) this._guiChu();
+    const chung = { d, toi, ms: r.ms, s1: t.s1, v: r.v, dong: this._dong(top), doc: !!this._banChu, coChu: !!r.coChu };
+    if (t.co) { this._phat({ tt: 'doan', ung, p: t.p, sinhDoi, ...chung }); return; }
+    // chưa đủ giống mã nào: có món trong khung thì vẫn đưa các mã gần nhất, ghi rõ là chưa chắc
+    const gan = this._yen >= 3 && (h.vat ? mon >= .7 : false) || r.coChu ? top.slice(0, 6).map(x => ({ ...this._ra(x[0]), diem: x[1] })) : [];
+    this._phat({ tt: gan.length ? 'la' : 'trong', ung: gan, ...chung });
   }
   _ra(i) { return { i, ma: this.sp[i].ma, sp: this.sp[i] }; }
   _chot(i, nguon, p, ung, d, r) {
@@ -300,7 +384,7 @@ export class NhanDien extends EventTarget {
     const w0 = Math.min(v.videoWidth, k.w * 1.25), h0 = Math.min(v.videoHeight, k.h * 1.05), x0 = Math.max(0, Math.min(v.videoWidth - w0, k.x + (k.w - w0) / 2)), y0 = Math.max(0, Math.min(v.videoHeight - h0, k.y + (k.h - h0) / 2));
     const s = Math.min(1, 1000 / Math.max(w0, h0)), w = Math.round(w0 * s), h = Math.round(h0 * s), g = this._ve('Vach', w, h);
     g.drawImage(v, x0, y0, w0, h0, 0, 0, w, h);
-    const im = g.getImageData(0, 0, w, h); this._banVach = true; this.thoVach.postMessage({ lan: ++this._lan, rgba: im.data, w, h }, [im.data.buffer]);
+    const im = g.getImageData(0, 0, w, h); this._banVach = true; this._luotVach = (this._luotVach || 0) + 1; this.thoVach.postMessage({ lan: ++this._lan, rgba: im.data, w, h, nhe: this._luotVach % 3 !== 0 }, [im.data.buffer]);
   }
   /** Thợ đọc mã vạch hỏng (thường do rớt mạng lúc tải) thì tự dựng lại, tối đa 3 lần */
   _moThoVach() {
@@ -313,7 +397,7 @@ export class NhanDien extends EventTarget {
     };
   }
   _nhanVach(d) {
-    setTimeout(() => { this._banVach = false; }, 60);
+    setTimeout(() => { this._banVach = false; }, d.ma.length ? 40 : Math.max(60, Math.min(400, 1.3 * (d.ms || 0))));
     if (!this._chay) return;
     let hit = null, la = '';
     for (const x of d.ma) { const s = this.timVach(x.t) || this._maTrongQr(x.t); if (s) { hit = s; break; } if (/^\d{8,14}$/.test(x.t)) la = x.t; }
