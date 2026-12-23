@@ -59,10 +59,11 @@ def tao(p,kieu):
     if torch.rand(1)<.5:                                     # ảnh nhỏ phóng to, giống camera xa hoặc nén mạnh
         k=int(torch.randint(90,200,(1,))); z=F.interpolate(F.interpolate(x,size=(k,k),mode='area'),size=(N,N),mode='bilinear',align_corners=False); x=torch.where((U(b)<.35).view(-1,1,1,1),z,x)
     x=nhoe(x,U(b,.2,1.6)*(U(b)<.5)); x=(x+torch.randn_like(x)*(U(b,0,.035)*(U(b)<.5)).view(-1,1,1,1)).clamp(0,1); return (x-MEAN)/STD
+def tao_lo(p,k,c=80): return torch.cat([tao(p[i:i+c],k[i:i+c]) for i in range(0,len(p),c)])
 @torch.no_grad()
-def sach(p):
-    """ảnh sạch trên nền trắng, dùng làm ảnh mẫu"""
-    x=p.to(dev).float()/255; a=x[:,3:4]; low=F.interpolate(a,size=(LOW,LOW),mode='area')[:,0]>.35; ln=torch.linspace(-1,1,LOW,device=dev); f=lambda q:(torch.where(q,ln,torch.full_like(ln,9.)).amin(1),torch.where(q,ln,torch.full_like(ln,-9.)).amax(1)); x0,x1=f(low.any(1)); y0,y1=f(low.any(2)); r=(torch.maximum(x1-x0,y1-y0)/2).clamp(.1,1)/.94; G=OXY[None]*r.view(-1,1,1,1)+torch.stack([(x0+x1)/2,(y0+y1)/2],-1).view(-1,1,1,2); w=nho(torch.cat([x[:,:3]*a,a],1),G); return (F.avg_pool2d(w[:,:3]+1-w[:,3:4],2)-MEAN)/STD
+def sach(p,dx=0.,dy=0.,z=1.):
+    """ảnh sạch trên nền trắng, dùng làm ảnh mẫu; dx, dy, z: lấy một góc của món hàng"""
+    x=p.to(dev).float()/255; a=x[:,3:4]; low=F.interpolate(a,size=(LOW,LOW),mode='area')[:,0]>.35; ln=torch.linspace(-1,1,LOW,device=dev); f=lambda q:(torch.where(q,ln,torch.full_like(ln,9.)).amin(1),torch.where(q,ln,torch.full_like(ln,-9.)).amax(1)); x0,x1=f(low.any(1)); y0,y1=f(low.any(2)); r=(torch.maximum(x1-x0,y1-y0)/2).clamp(.1,1)/.94; G=OXY[None]*r.view(-1,1,1,1)*z+torch.stack([(x0+x1)/2+dx*(x1-x0)/2,(y0+y1)/2+dy*(y1-y0)/2],-1).view(-1,1,1,2); w=nho(torch.cat([x[:,:3]*a,a],1),G); return (F.avg_pool2d(w[:,:3]+1-w[:,3:4],2)-MEAN)/STD
 import timm
 class Net(nn.Module):
     """TinyViT-11M + gộp có trọng số ở hai tầng cuối -> vector 256"""
@@ -77,6 +78,15 @@ class Net(nn.Module):
             x=q(x)
         g=lambda x,a,no,pr: pr(no((lambda t:(t*a(t).softmax(1)).sum(1))(x.flatten(2).transpose(1,2))))
         return F.normalize((g(x,s.att,s.norm,s.proj)+g(h,s.att2,s.norm2,s.proj2)).float(),dim=-1)
+@torch.no_grad()
+def xuat(net):
+    """vector của mọi ảnh: sạch, trung bình 8 lượt giả lập camera, và 5 góc cắt của ảnh sạch"""
+    net.eval(); ac=torch.autocast(dev,torch.float16,enabled=dev=='cuda'); f=lambda x: net(x.contiguous(memory_format=torch.channels_last)).float(); A=[];Q=[];G=[]; GOC=[(-.45,-.45),(.45,-.45),(-.45,.45),(.45,.45),(0,0)]
+    for i in range(0,n,80):
+        p=P[i:i+80]
+        with ac:
+            A.append(f(sach(p)).cpu()); m=sum(f(tao(p,torch.zeros(len(p),dtype=torch.long))) for _ in range(8)); Q.append(F.normalize(m,dim=-1).cpu()); G.append(torch.stack([f(sach(p,a,b,.56)) for a,b in GOC],1).cpu())
+    r=lambda L_: (torch.cat(L_)*127).round().clamp(-127,127).to(torch.int8).numpy(); np.savez_compressed(D+'/vec.npz',sach=r(A),tb=r(Q),goc=r(G),ten=np.array([a['t'] for a in L]),ma=np.array([C[a['y']] for a in L]),thi=thi); print('đã tính vector',n,'ảnh',flush=True)
 class SubArc(nn.Module):
     def __init__(s,C,d=256,K=3,sc=32.,mg=.28): super().__init__(); s.W=nn.Parameter(torch.randn(C,K,d)); s.sc,s.mg=sc,mg
     def forward(s,z,y,ex,w):
@@ -104,10 +114,10 @@ def dong_bn(m):
 if __name__=='__main__':
     net=Net(pre=not THU).to(dev).to(memory_format=torch.channels_last); arc=SubArc(len(C)).to(dev); by=[[] for _ in C]
     for i in np.where(~thi)[0]: by[int(y[i])].append(int(i))
-    av=[c for c in range(len(C)) if by[c]]; lr=3e-4; nhom=[]
+    av=[c for c in range(len(C)) if by[c]]; lr=2e-4; nhom=[]
     than=[(p,.35 if 'st.0' in k or k.startswith('pe') else .6 if 'st.1' in k else .8 if 'st.2' in k else 1.) for k,p in net.named_parameters() if k.startswith(('pe','st'))]; dau=[p for k,p in net.named_parameters() if not k.startswith(('pe','st'))]
     for he in sorted({h for _,h in than}): nhom.append({'params':[p for p,h in than if h==he and p.ndim>1],'lr':lr*he,'weight_decay':.05}); nhom.append({'params':[p for p,h in than if h==he and p.ndim<=1],'lr':lr*he,'weight_decay':0.})
-    nhom+=[{'params':dau,'lr':lr*4,'weight_decay':.01},{'params':arc.parameters(),'lr':lr*14,'weight_decay':0.}]; opt=torch.optim.AdamW(nhom); goc=[g['lr'] for g in opt.param_groups]; sc=torch.amp.GradScaler(dev,enabled=dev=='cuda'); ema=copy.deepcopy(net).eval(); BC=int(os.environ.get('LO','60')); V=4; rg=np.random.RandomState(0); hang=[]; st=0; t0=time.time(); tb=[0,0,0]; TG=PHUT*60; toi=int(os.environ.get('BUOC','10**9').replace('10**9','1000000000'))
+    nhom+=[{'params':dau,'lr':lr*4,'weight_decay':.01},{'params':arc.parameters(),'lr':lr*20,'weight_decay':0.}]; opt=torch.optim.AdamW(nhom); goc=[g['lr'] for g in opt.param_groups]; sc=torch.amp.GradScaler(dev,enabled=dev=='cuda'); ema=copy.deepcopy(net).eval(); BC=int(os.environ.get('LO','60')); V=4; rg=np.random.RandomState(0); hang=[]; st=0; t0=time.time(); tb=[0,0,0]; TG=PHUT*60; toi=int(os.environ.get('BUOC','10**9').replace('10**9','1000000000'))
     def lo():
         global hang
         cs=[]
@@ -123,7 +133,7 @@ if __name__=='__main__':
     while time.time()-t0<TG and st<toi:
         cho.append(ex_.submit(lo)); p,yb,k=cho.pop(0).result(); f=min(1,(time.time()-t0)/TG); h=min(1,(st+1)/300)*(.5+.5*math.cos(math.pi*f))+.005
         for g,l in zip(opt.param_groups,goc): g['lr']=l*h
-        x=tao(p,k).contiguous(memory_format=torch.channels_last); yb=yb.to(dev); w=torch.where(k.to(dev)==0,1.,.75); net.train(); dong_bn(net)
+        x=tao_lo(p,k).contiguous(memory_format=torch.channels_last); yb=yb.to(dev); w=torch.where(k.to(dev)==0,1.,.75); net.train(); dong_bn(net)
         with torch.autocast(dev,torch.float16,enabled=dev=='cuda'): z=net(x)
         l1=arc(z,yb,EX,w); l2=supcon(z,yb,EX,w); opt.zero_grad(set_to_none=True); sc.scale(l1+l2).backward(); sc.unscale_(opt); nn.utils.clip_grad_norm_(net.parameters(),5.); sc.step(opt); sc.update(); st+=1; d=min(.9993,(st+1)/(st+20))
         with torch.no_grad(): torch._foreach_lerp_(list(ema.parameters()),list(net.parameters()),1-d)
@@ -131,3 +141,6 @@ if __name__=='__main__':
         if st%100==0 or THU: print(f'bước {st} | {(time.time()-t0)/60:.1f} phút | arc {tb[0]/tb[2]:.3f} con {tb[1]/tb[2]:.3f} | {st*BC*V/(time.time()-t0):.0f} ảnh/s',flush=True); tb=[0,0,0]
         if st%1000==0: do(ema,f'bước {st}'); torch.save({'net':{k:v.half() if v.is_floating_point() else v for k,v in ema.state_dict().items()},'C':C,'st':st},D+'/mohinh.pt')
     do(ema,f'cuối, bước {st}'); torch.save({'net':{k:v.half() if v.is_floating_point() else v for k,v in ema.state_dict().items()},'C':C,'st':st},D+'/mohinh.pt'); print('XONG',os.path.getsize(D+'/mohinh.pt')//1000,'KB',flush=True)
+    xuat(ema); import zipfile
+    with zipfile.ZipFile('/content/toty_mo_hinh.zip' if os.path.isdir('/content') else D+'/toty_mo_hinh.zip','w') as zf: zf.write(D+'/mohinh.pt','mohinh.pt'); zf.write(D+'/vec.npz','vec.npz')
+    print('ĐÃ GÓI KẾT QUẢ',flush=True)
