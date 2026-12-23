@@ -6,6 +6,7 @@ const N = 224, TB = [123.675, 116.28, 103.53], DL = [58.395, 57.12, 57.375];
 let ses = null, D = 256, soMa = 0;
 let mau = null, mauCua = null;          // vector mẫu (Int8) và mã của từng vector
 let day = [];                           // vector đã dạy trên máy này: { id, sp, v: Int8Array }
+let doan = new Map();                   // đoạn vector mẫu của từng mã: [đầu, cuối)
 let nho = null, vuaRoi = null;          // vector làm mượt qua nhiều khung, vector khung gần nhất
 const dauVao = new Float32Array(3 * N * N);
 
@@ -20,6 +21,7 @@ async function mo(d) {
   };
   ses = await thu(d.luong);
   mau = d.mau; mauCua = d.mauCua; soMa = d.soMa; D = d.chieu;
+  doan = new Map(); for (let r = 0; r < mauCua.length; r++) { const x = doan.get(mauCua[r]); if (x) x[1] = r + 1; else doan.set(mauCua[r], [r, r + 1]); }
 }
 
 async function vector(rgba) {
@@ -57,6 +59,12 @@ function so(v, k) {
   }
   return top;
 }
+/** Ảnh mẫu của hai mã na ná nhau tới đâu (cosin lớn nhất). Hộp cùng dòng chỉ khác con số thì rất cao. */
+function giongMa(a, b) {
+  const p = doan.get(a), q = doan.get(b); let max = 0; if (!p || !q) return 0;
+  for (let i = p[0]; i < p[1]; i++) for (let j = q[0]; j < q[1]; j++) { let s = 0; for (let k = 0, x = i * D, y = j * D; k < D; k++) s += mau[x + k] * mau[y + k]; if (s > max) max = s; }
+  return max / 16129;
+}
 const nen = v => { const q = new Int8Array(D); for (let i = 0; i < D; i++) q[i] = Math.max(-127, Math.min(127, Math.round(v[i] * 127))); return q; };
 
 onmessage = async e => {
@@ -69,7 +77,8 @@ onmessage = async e => {
       const giong = nho ? cham(v, nho) : 0;
       if (d.moi || !nho || giong < 0.62) nho = v.slice(); else { for (let i = 0; i < D; i++) nho[i] = nho[i] * 0.6 + v[i] * 0.4; chuan(nho); }
       vuaRoi = v;
-      postMessage({ viec: 'soi', lan: d.lan, top: so(nho, d.k || 12), v: nen(nho), giong, ms: performance.now() - t });
+      const top = so(nho, d.k || 12), na = top.map((x, i) => i ? giongMa(top[0][0], x[0]) : 1);
+      postMessage({ viec: 'soi', lan: d.lan, top, na, v: nen(nho), giong, ms: performance.now() - t });
     }
     else if (d.viec === 'anh') { const v = await vector(d.rgba); postMessage({ viec: 'anh', lan: d.lan, top: so(v, d.k || 12), v: nen(v) }); }
     else if (d.viec === 'day') {

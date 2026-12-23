@@ -267,8 +267,10 @@ export class NhanDien extends EventTarget {
     return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= h.nguong, s1, s2 };
   }
   _quyet(r, d) {
-    const top = r.top, t = this._tin(top), m = top[0][0], h = this.hc, sinhDoi = this.nhom[m] >= 0;
-    const ung = top.filter(x => x[1] > t.s1 - h.bien).slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] }));
+    const top = r.top, t = this._tin(top), m = top[0][0], h = this.hc, na = r.na || [];
+    // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm thì không tự chốt mà để người chọn
+    const sinhDoi = this.nhom[m] >= 0 || top.some((x, i) => i > 0 && na[i] >= h.naNa && x[1] > t.s1 - h.cachNa);
+    const ung = top.filter((x, i) => x[1] > t.s1 - h.bien || (na[i] >= h.naNa && x[1] > t.s1 - h.cachNa)).slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] }));
     const toi = d.sang < 38;
     if (this.giu) {
       // đang giữ một món: chỉ nhả khi món đó rời khung
