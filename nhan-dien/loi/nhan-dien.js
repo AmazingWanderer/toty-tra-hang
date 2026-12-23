@@ -113,7 +113,7 @@ export class NhanDien extends EventTarget {
     for (const [v, m] of Object.entries(J.vachPhu || {})) if (!this.vach.has(v)) this._vach(v, this.chiSo.get(m));
     this.nhom = new Int32Array(this.sp.length).fill(-1); (J.sinhDoi || []).forEach((g, k) => g.forEach(i => { this.nhom[i] = k; }));
     tien({ phanTram: 98, buoc: 'mo' });
-    await thoP; const mh = await mhP; this._mauGoi = { viec: 'mau', mau, mauCua, soMa: J.sp.length, chieu: J.chieu, vat: J.hc.vat }; this.thoHinh.postMessage(this._mauGoi);
+    await thoP; const mh = await mhP; this._mauGoi = { viec: 'mau', mau, mauCua, soMa: J.sp.length, chieu: J.chieu, vat: J.hc.vat, nc: J.hc.nc }; this.thoHinh.postMessage(this._mauGoi);
     this._moThoVach(); this._loc = null;
     const het = (await so('readonly', s => s.getAll()).catch(() => [])) || [];
     this.daDay = het.filter(x => x.ban === pb.moHinh.f);
@@ -124,7 +124,7 @@ export class NhanDien extends EventTarget {
     return this;
   }
   async _don() {
-    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f), ...(this.pb.chu ? [this.pb.chu.do.f, this.pb.chu.doc.f] : []), ...(this._giuThem || [])]);
+    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f), ...(this.pb.chu ? [this.pb.chu.do.f, this.pb.chu.doc.f] : []), ...(this.pb.goc ? [this.pb.goc.f] : []), ...(this._giuThem || [])]);
     for (const q of await k.keys()) if (!giu.has(q.url.split('/').pop())) await k.delete(q);
   }
   _vach(v, i) { this.vach.set(v, i); if (/^0\d{12}$/.test(v)) this.vach.set(v.slice(1), i); if (/^\d{12}$/.test(v)) this.vach.set('0' + v, i); }
@@ -172,6 +172,7 @@ export class NhanDien extends EventTarget {
     if (giong(r.v, this._mauThu) < .995 || r.ms > cpu * .8) { r.w.terminate(); kho.ghi('khong:' + dau); return; }
     const w = r.w; w.onmessage = q => this._nhanTho(q.data); w.postMessage(this._mauGoi);
     if (this.coChu) await this._moChu(w).catch(() => { this.coChu = false; });
+    if (this._gocGoi) await this._hoi(this._gocGoi, [], w).catch(() => {});
     while (this._banHinh || this._banChu) await new Promise(s => setTimeout(s, 15));      // đợi khung đang xét xong rồi mới đổi
     const cuTho = this.thoHinh; this.thoHinh = w; this.may = 'gpu'; this._moi = true;
     await this._napDay(); if (this._loc) this._hoi({ viec: 'loc', loc: this._loc }).catch(() => {});
@@ -192,10 +193,12 @@ export class NhanDien extends EventTarget {
     return ra.sort((a, b) => b[0] - a[0]).slice(0, toiDa).map(x => x[1]);
   }
 
-  /** Chỉ tìm trong một hãng (khoa = 'brand') hoặc một IP (khoa = 'ip'). Bỏ trống là tìm tất cả. */
+  /** Chỉ tìm trong một hãng (khoa = 'brand'), một IP (khoa = 'ip') hoặc một danh sách mã (khoa = 'ma', ten = mảng mã). Bỏ trống là tìm tất cả. */
   async datLoc(khoa, ten) {
-    this.loc = khoa ? { khoa, ten } : null; this._loc = khoa ? Uint8Array.from(this.sp, x => x[khoa] === ten ? 1 : 0) : null;
+    const ds = khoa === 'ma' ? new Set(ten) : null; this.loc = khoa ? { khoa, ten } : null;
+    this._loc = khoa ? Uint8Array.from(this.sp, x => (ds ? ds.has(x.ma) : x[khoa] === ten) ? 1 : 0) : null;
     await this._hoi({ viec: 'loc', loc: this._loc }); this._xoa();
+    if (this.manh && this.manh.length) this._kqManh = await this._hoi({ viec: 'manh', k: 12 });      // các mảnh đã soi thì xếp hạng lại trong phạm vi mới
   }
   /** Mọi mã của dòng hàng { ip, brand } (có IP thì theo IP), mã giống món đang soi nhất đứng trước */
   async xepDong(dg, toiDa = 200) {
@@ -236,20 +239,20 @@ export class NhanDien extends EventTarget {
     }
     await this._napDay();
   }
-  async _napDay() { await this._hoi({ viec: 'napDay', ds: this.daDay.filter(x => this.chiSo.has(x.ma)).map(x => ({ id: x.id, sp: this.chiSo.get(x.ma), v: x.v })) }); }
-  /** Ghi nhớ một góc nhìn là mã này (v, anh: vector trong sự kiện 'trangthai' và ảnh từ chup(); bỏ trống = góc camera đang thấy). Tối đa 12 góc mỗi mã.
+  async _napDay() { await this._hoi({ viec: 'napDay', ds: this.daDay.filter(x => this.chiSo.has(x.ma)).map(x => ({ id: x.id, sp: this.chiSo.get(x.ma), v: x.v, m: !!x.m })) }); }
+  /** Ghi nhớ một góc nhìn là mã này (v, anh: vector trong sự kiện 'trangthai' và ảnh từ chup(); bỏ trống = góc camera đang thấy). Tối đa 24 góc mỗi mã. manh: góc này là mảnh rời, chỉ dùng khi soi mảnh.
    *  Nếu vừa thấy một mã vạch lạ trên hộp thì học luôn mã vạch đó. Trả về { thuoc, soGoc, vach } */
-  async day(ma, v, anh) {
+  async day(ma, v, anh, manh = false) {
     if (!v) anh = this.chup();
     const sp = this.mon(ma); if (!sp) throw new Error('Không có mã ' + ma);
     let vach = '';
     if (this._la && performance.now() - this._laLuc < 6000) { vach = this._la; this._la = ''; this.vachHoc.set(vach, sp.ma); await so('readwrite', s => s.put({ v: vach, ma: sp.ma, luc: Date.now() }), 'vach').catch(() => {}); }
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), r = await this._hoi({ viec: 'day', id, sp: sp.i, v });
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), r = await this._hoi({ viec: 'day', id, sp: sp.i, v, m: manh });
     if (r.thuoc) return { thuoc: true, vach, soGoc: this.daDay.filter(y => y.ma === sp.ma).length };
-    const x = { id, ma: sp.ma, v: r.v, luc: Date.now(), ban: this.pb.moHinh.f, anh: anh || '' };
+    const x = { id, ma: sp.ma, v: r.v, luc: Date.now(), ban: this.pb.moHinh.f, anh: anh || '', ...(manh ? { m: 1 } : {}) };
     this.daDay.push(x); await so('readwrite', s => s.put(x)).catch(() => {});
     const cua = this.daDay.filter(y => y.ma === sp.ma);
-    if (cua.length > 12) await this._bo(cua.slice(0, cua.length - 12).map(y => y.id));
+    if (cua.length > 24) await this._bo(cua.slice(0, cua.length - 24).map(y => y.id));
     return { thuoc: false, vach, soGoc: this.daDay.filter(y => y.ma === sp.ma).length };
   }
   async _bo(ids) { this.daDay = this.daDay.filter(x => !ids.includes(x.id)); for (const i of ids) await so('readwrite', s => s.delete(i)).catch(() => {}); await this._napDay(); }
@@ -257,13 +260,13 @@ export class NhanDien extends EventTarget {
     for (const [v, m] of [...this.vachHoc]) if (!ma || m === ma) { this.vachHoc.delete(v); await so('readwrite', s => s.delete(v), 'vach').catch(() => {}); }
     await this._bo(this.daDay.filter(x => !ma || x.ma === ma).map(x => x.id));
   }
-  xuatDay() { return JSON.stringify({ kieu: 'toty-nd-day', moHinh: this.pb.moHinh.f, vach: [...this.vachHoc], ds: this.daDay.map(x => ({ id: x.id, ma: x.ma, luc: x.luc, a: x.anh || '', v: btoa(String.fromCharCode(...new Uint8Array(x.v.buffer, x.v.byteOffset, x.v.length))) })) }); }
+  xuatDay() { return JSON.stringify({ kieu: 'toty-nd-day', moHinh: this.pb.moHinh.f, vach: [...this.vachHoc], ds: this.daDay.map(x => ({ id: x.id, ma: x.ma, luc: x.luc, ...(x.m ? { m: 1 } : {}), a: x.anh || '', v: btoa(String.fromCharCode(...new Uint8Array(x.v.buffer, x.v.byteOffset, x.v.length))) })) }); }
   async nhapDay(chuoi) {
     const j = JSON.parse(chuoi); if (j.kieu !== 'toty-nd-day') throw new Error('Không phải tệp dạy máy của app này');
     const cung = j.moHinh === this.pb.moHinh.f, ds = j.ds.filter(x => cung || x.a);
     if (j.ds.length && !ds.length) throw new Error('Tệp này của bản nhận diện cũ và không kèm ảnh, không dùng được');
     for (const [v, m] of j.vach || []) if (this.chiSo.has(m)) { this.vachHoc.set(v, m); await so('readwrite', s => s.put({ v, ma: m, luc: Date.now() }), 'vach').catch(() => {}); }
-    let n = 0; for (const x of ds) if (this.chiSo.has(x.ma) && !this.daDay.some(y => y.id === x.id)) { const y = { id: x.id, ma: x.ma, luc: x.luc, ban: this.pb.moHinh.f, anh: x.a || '', v: cung ? new Int8Array(b64(x.v).buffer) : await this._vectorAnh(x.a) }; this.daDay.push(y); await so('readwrite', s => s.put(y)).catch(() => {}); n++; }
+    let n = 0; for (const x of ds) if (this.chiSo.has(x.ma) && !this.daDay.some(y => y.id === x.id)) { const y = { id: x.id, ma: x.ma, luc: x.luc, ban: this.pb.moHinh.f, anh: x.a || '', ...(x.m ? { m: 1 } : {}), v: cung ? new Int8Array(b64(x.v).buffer) : await this._vectorAnh(x.a) }; this.daDay.push(y); await so('readwrite', s => s.put(y)).catch(() => {}); n++; }
     await this._napDay(); return n;
   }
 
@@ -277,6 +280,35 @@ export class NhanDien extends EventTarget {
   /** Sang một món khác: quên chữ đã đọc, tính lại thời gian đứng yên */
   _canhMoi() { this._canh = (this._canh || 0) + 1; this._canhLuc = performance.now(); this._lanChu = 0; this._chuLuc = 0; this._chu1 = null; this._yen = 0; }
   boQua() { this._xoa(); }
+
+  /* ---------- soi vài mảnh: mỗi góc nhìn khác nhau được cộng dồn, càng nhiều mảnh càng chắc ---------- */
+  /** Bật / tắt chế độ soi mảnh. Bật thì không tự chốt, chỉ xếp hạng dần các mã. */
+  async cheDoManh(bat) { this.manh = bat ? [] : null; this._xoa(); await this._hoi({ viec: 'manh', xoa: true, hc: this.hc && this.hc.manh }).catch(() => {}); if (bat) this._taiGoc(); }
+  /** Bỏ các mảnh đã soi, làm lại từ đầu */
+  lamLaiManh() { return this.cheDoManh(true); }
+  /** Vector từng góc của ảnh mẫu: chỉ tải khi có người dùng chế độ soi mảnh */
+  _taiGoc() {
+    if (!this.pb.goc || this._gocTai) return this._gocTai; const J = this.J;
+    return this._gocTai = layTep(this.pb.goc.f).then(b => giaiMa(this._khoa, b)).then(giaiNen).then(b => { const n = new DataView(b).getUint32(0, true), cua = new Uint16Array(b.slice(4, 4 + 2 * n)), mau = new Int8Array(b.slice(4 + 2 * n, 4 + 2 * n + n * J.chieu)); this._gocGoi = { viec: 'mauGoc', mau, cua }; return this._hoi(this._gocGoi); }).catch(() => { this._gocTai = null; });
+  }
+  async _quyetManh(r, d) {
+    const h = this.hc.manh || {}, toi = d.sang < 38, mon = r.mon ?? 1, chung = { d, toi, ms: r.ms, v: r.v, manh: this.manh };
+    // một góc mới: máy đứng yên, trong khung có hàng, và khác các góc đã soi
+    const moi = !this._banManh && !toi && this._yen >= 2 && d.dong < 20 && mon >= (h.mon || .35) && !this.manh.some(x => giong(x.v, r.v) > (h.trung || .9));
+    if (moi) {
+      this._banManh = true; const g = { v: r.v, anh: this.chup() }, canh = this._canh;
+      try {
+        const q = await this._hoi({ viec: 'manh', v: r.v, k: 12 }); if (!this.manh) return; this.manh.push(g); if (this.manh.length > 14) this.manh.shift(); this._kqManh = q;
+        this.dispatchEvent(new CustomEvent('manh', { detail: { n: q.n } }));
+        if (this.coChu && !this._banChu) {               // chữ trên mảnh (số model, tên hãng) giúp rất nhiều
+          this._banChu = true; const c = await this._docKhung({ canh: 640, toi: 9 }).catch(() => null); this._banChu = false;
+          if (c && c.dong.length && this.manh && canh === this._canh) this._kqManh = await this._hoi({ viec: 'manh', chu: c.dong, k: 12 });
+        }
+      } catch (e) {} finally { this._banManh = false; }
+    }
+    if (!this.manh) return; const q = this._kqManh, ung = q && this.manh.length ? q.top.map(([m, p, trong]) => ({ ...this._ra(m), p, ngoai: !trong })).filter(x => !x.ngoai || x.p >= .05).slice(0, 8) : [];
+    this._phat({ tt: 'manh', ung, doc: !!this._banChu, trung: !moi && this._yen >= 3 && mon >= .35, ...chung });
+  }
 
   _vong() {
     if (!this._chay) return;
@@ -308,18 +340,22 @@ export class NhanDien extends EventTarget {
       const im = g.getImageData(0, 0, N, N), d = this._do(im.data), moi = this._moi; this._moi = false;
       const r = await this._hoi({ viec: 'soi', rgba: im.data, moi, k: 14 }, [im.data.buffer]);
       if (this.may !== 'gpu') this._msCpu = this._msCpu ? this._msCpu * .8 + r.ms * .2 : r.ms;
-      if (r.giong < .62 && !moi) { this._canhMoi(); this._chuoi = 0; } else if (d.dong < 26) this._yen++;
-      if (this._chay) this._quyet(r, d);
+      if (r.giong < ((this.hc.nc && this.hc.nc.canh) || .62) && !moi) { this._canhMoi(); this._chuoi = 0; } else if (d.dong < 26) this._yen++;
+      if (this._chay && !this.quetMa) { if (this.manh && !this.giu) await this._quyetManh(r, d); else this._quyet(r, d); }
     } catch (e) { this.dispatchEvent(new CustomEvent('loi', { detail: e })); await new Promise(s => setTimeout(s, 400)); }
     this._banHinh = false;
   }
-  /** Khung ảnh lớn trong khung ngắm → đọc chữ trên hộp (hãng, IP, tên dòng, số model). Chỉ chạy khi hình chưa đủ chắc. */
+  /** Khung ảnh lớn trong khung ngắm → các dòng chữ đọc được */
+  _docKhung(tuy) {
+    const v = this.video, k = this.khung(), s = Math.min(1, 1000 / Math.max(k.w, k.h)), w = Math.round(k.w * s), h = Math.round(k.h * s), g = this._ve('Chu', w, h); g.drawImage(v, k.x, k.y, k.w, k.h, 0, 0, w, h);
+    const im = g.getImageData(0, 0, w, h); return this._hoi({ viec: 'chu', rgba: im.data, w, h, tuy }, [im.data.buffer]);
+  }
+  /** Đọc chữ trên hộp (hãng, IP, tên dòng, số model). Chỉ chạy khi hình chưa đủ chắc. */
   async _guiChu() {
-    const v = this.video, k = this.khung(); if (!k || k.w < 60) return;
+    const k = this.khung(); if (!k || k.w < 60) return;
     this._banChu = true; this._lanChu++; const canh = this._canh;
     try {
-      const s = Math.min(1, 1000 / Math.max(k.w, k.h)), w = Math.round(k.w * s), h = Math.round(k.h * s), g = this._ve('Chu', w, h); g.drawImage(v, k.x, k.y, k.w, k.h, 0, 0, w, h);
-      const im = g.getImageData(0, 0, w, h), r = await this._hoi({ viec: 'chu', rgba: im.data, w, h, tuy: this._lanChu === 1 ? { canh: 640, toi: 9 } : { canh: 800, toi: 14 } }, [im.data.buffer]);
+      const r = await this._docKhung(this._lanChu === 1 ? { canh: 640, toi: 9 } : { canh: 800, toi: 14 });
       if (canh === this._canh && !r.cu) { this._chu1 = r; this._chuLuc = performance.now(); this.dispatchEvent(new CustomEvent('chu', { detail: r })); }
     } catch (e) { this._lanChu = 9; }
     this._banChu = false;
@@ -339,12 +375,14 @@ export class NhanDien extends EventTarget {
   _tin(top, coChu) {
     const h = coChu && this.hc.tinChu ? this.hc.tinChu : this.hc, [m, s1] = top[0], n1 = this.nhom[m]; let s2 = -1;
     for (let i = 1; i < top.length; i++) if (n1 < 0 || this.nhom[top[i][0]] !== n1) { s2 = top[i][1]; break; }
-    if (s2 < .35) s2 = .35;                                  // lọc còn ít mã thì khoảng cách điểm không còn nói lên gì
+    s2 = Math.max(s2, this.hc.san2 || .35);                  // lọc còn ít mã thì khoảng cách điểm không còn nói lên gì
     return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= this.hc.nguong, s1, s2 };
   }
   _quyet(r, d) {
     const top = r.top, t = this._tin(top, r.coChu), m = top[0][0], h = this.hc, na = r.na || [], mon = r.mon ?? 1;
     if (mon < .3 && !r.coChu) t.co = false;                 // khung trống: cảnh nền giống mã nào cũng bỏ qua
+    // đang tìm trong một phạm vi mà món này giống hẳn một mã ở ngoài: không chốt, báo ra (khách trả nhầm hàng, chọn nhầm hãng)
+    const ng = r.ngoai && mon >= .5 && r.ngoai[1] >= h.nguong + .05 && r.ngoai[1] > top[0][2] + .08 && !(r.coChu && t.co) ? { ...this._ra(r.ngoai[0]), diem: r.ngoai[1], ngoai: true } : null; if (ng) t.co = false;
     // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm hình thì không tự chốt mà để người chọn,
     // trừ khi đọc được đúng con số của mã này trên hộp
     const nguongSo = (h.chu && h.chu.hon) || 3, hon = i => !!r.so && r.so[0] - r.so[i] >= nguongSo, sat = (x, i) => i > 0 && (na[i] >= h.naNa || (this.nhom[m] >= 0 && this.nhom[x[0]] === this.nhom[m])) && x[2] > top[0][2] - h.cachNa && !hon(i);
@@ -354,7 +392,7 @@ export class NhanDien extends EventTarget {
     if (this.giu) {
       // đang giữ một món: chỉ nhả khi món đó rời khung
       const g = this.giu, vach = g.nguon === 'vach'; if (!g.vd) g.vd = g.v || r.v;
-      const con = giong(g.vd, r.v) > .86 || top.some(x => x[0] === g.i && x[1] > h.giu && (vach || x[1] > t.s1 - h.bien)) || (vach && performance.now() - this._vachLuc < 1600);
+      const con = giong(g.vd, r.v) > ((h.nc && h.nc.giu) || .86) || top.some(x => x[0] === g.i && x[1] > h.giu && (vach || x[1] > t.s1 - h.bien)) || (vach && performance.now() - this._vachLuc < 1600);
       if (con || !this._thayLuc) this._thayLuc = performance.now(); this._mat = con ? 0 : this._mat + 1;
       const khac = m !== this.giu.i && t.co && t.p > .9; this._bo1 = khac ? this._bo1 + 1 : 0;
       if ((this._mat >= 2 && performance.now() - this._thayLuc > 700) || (this._bo1 >= 3 && this.giu.nguon !== 'vach')) { this._xoa(); this._phat({ tt: 'soi', ung: [], d, toi, ms: r.ms }); return; }
@@ -368,7 +406,7 @@ export class NhanDien extends EventTarget {
     const chung = { d, toi, ms: r.ms, s1: t.s1, v: r.v, dong: this._dong(top), doc: !!this._banChu, coChu: !!r.coChu };
     if (t.co) { this._phat({ tt: 'doan', ung, p: t.p, sinhDoi, ...chung }); return; }
     // chưa đủ giống mã nào: có món trong khung thì vẫn đưa các mã gần nhất, ghi rõ là chưa chắc
-    const gan = this._yen >= 3 && (h.vat ? mon >= .7 : false) || r.coChu ? top.slice(0, 6).map(x => ({ ...this._ra(x[0]), diem: x[1] })) : [];
+    const gan = this._yen >= 3 && (h.vat ? mon >= .7 : false) || r.coChu || (ng && this._yen >= 2) ? [...(ng ? [ng] : []), ...top.slice(0, 6).map(x => ({ ...this._ra(x[0]), diem: x[1] }))] : [];
     this._phat({ tt: gan.length ? 'la' : 'trong', ung: gan, ...chung });
   }
   _ra(i) { return { i, ma: this.sp[i].ma, sp: this.sp[i] }; }

@@ -5,10 +5,13 @@ Web app soi camera để biết món hàng là gì, mã nào. Có hộp hay khô
 - Nhận diện chạy ngay trên máy. Ảnh camera không gửi đi đâu, mất mạng vẫn dùng được sau lần mở đầu.
 - Danh mục, vector mẫu và ảnh mẫu trong `du-lieu/` đã mã hoá AES-256, phải có mã truy cập mới mở được. Không ghi mã truy cập vào kho mã nguồn này.
 
-Hai kiểu soi, đổi bằng nút ngay dưới khung ngắm:
+Ba kiểu soi, đổi bằng nút ngay dưới khung ngắm:
 
-- **Nhận hình**: nhận món hàng bằng hình, kèm đọc mã vạch nếu thấy tem.
+- **Nguyên món**: nhận món hàng bằng hình, kèm đọc mã vạch nếu thấy tem.
+- **Vài mảnh**: hàng vỡ, thiếu, mất hộp. Soi từng mảnh một, mỗi góc mới được cộng dồn, app xếp hạng các mã kèm phần trăm chứ không tự chốt. Bấm chọn đúng mã thì máy nhớ các mảnh đó.
 - **Quét mã**: chỉ đọc QR và barcode, nghỉ phần nhận hình nên nhanh. Mã của hàng trong danh mục thì ra món và ghi vào Đã nhận; mã khác (link, vận đơn, mã vạch lạ) thì hiện nội dung để chép, mở link hoặc gán cho một mã hàng. Đọc được cả từ ảnh có sẵn.
+
+Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một dòng, hoặc danh sách mã dán từ Sheet (đơn đang chờ trả). Càng ít mã phải so càng dễ trúng. Món giống hẳn một mã ngoài phạm vi thì app báo ra thay vì chốt bừa.
 
 ## Cách nhận
 
@@ -25,7 +28,7 @@ Hai kiểu soi, đổi bằng nút ngay dưới khung ngắm:
 | `loi/nhan-dien.js` | Lõi nhận diện, dùng lại được cho app khác |
 | `loi/tho-hinh.js`, `loi/tho-ma-vach.js` | Hai tiến trình chạy nền: hình (kèm đọc chữ), và QR + mã vạch |
 | `loi/doc-chu.js`, `loi/tra-chu.js` | Dò và đọc chữ trên hộp; khớp chữ với tên hàng, hãng, IP |
-| `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list |
+| `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list; `goc-*.bin` là vector từng góc của ảnh mẫu, chỉ tải khi dùng Vài mảnh |
 | `ort/`, `zxing/`, `font/`, `loi/ma-qr.mjs` | Thư viện ngoài: ONNX Runtime Web (MIT), zxing-wasm (MIT), Be Vietnam Pro (OFL), qrcode-generator (MIT) |
 | `du-lieu/chu-do-*.onnx`, `du-lieu/chu-doc-*.onnx` | Mô hình đọc chữ PP-OCR (Apache-2.0), đã rút gọn bảng ký tự và nén 8 bit |
 | `sw.js` | Giữ app trên máy, bật chạy nhiều luồng |

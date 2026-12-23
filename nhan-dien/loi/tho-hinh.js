@@ -11,7 +11,10 @@ let day = [];                           // vector đã dạy trên máy này: { 
 let doan = new Map();                   // đoạn vector mẫu của từng mã: [đầu, cuối)
 let nho = null, vuaRoi = null;          // vector làm mượt qua nhiều khung, vector khung gần nhất
 let loc = null;                         // Uint8Array theo mã: 1 = được xét. null = xét tất cả
+let NC = { canh: .62, thuoc: .94, chu: .55, cu: .7 };    // các mức "cùng một cảnh" của mô hình đang dùng
 let vat = null;                         // phân biệt khung có hàng / khung trống: { w, b } trên vector
+let mauGoc = null, tam = null;          // vector từng góc của ảnh mẫu; vector trung bình của từng mã
+let hcManh = { tau: .06, san: 1e-3, tam: .3, k: 7, nen: .3, a: 2.55, giam: .66, chu: .15 };     // hệ số gộp nhiều mảnh
 let docChu = null, traChu = null, hcChu = null;       // bộ đọc chữ, bộ tra chữ, hệ số cộng điểm chữ
 let chuD = null, chuSo = null, chuV = null;   // điểm chữ theo mã của món đang soi (chuSo: riêng các con số), và vector lúc đọc chữ
 const dauVao = new Float32Array(3 * N * N);
@@ -32,7 +35,7 @@ async function mo(d) {
 }
 /** Nạp vector mẫu của danh mục */
 function napMau(d) {
-  mau = d.mau; mauCua = d.mauCua; soMa = d.soMa; D = d.chieu; vat = d.vat && { w: Float32Array.from(d.vat.w), b: d.vat.b };
+  mau = d.mau; mauCua = d.mauCua; soMa = d.soMa; D = d.chieu; tam = null; NC = { ...NC, ...(d.nc || {}) }; vat = d.vat && { w: Float32Array.from(d.vat.w), b: d.vat.b };
   doan = new Map(); for (let r = 0; r < mauCua.length; r++) { const x = doan.get(mauCua[r]); if (x) x[1] = r + 1; else doan.set(mauCua[r], [r, r + 1]); }
 }
 async function chay() { const o = await ses.run({ x: new ort.Tensor('float32', dauVao, [1, 3, N, N]) }); return Float32Array.from(o.y.data); }
@@ -56,17 +59,22 @@ async function moChu(d) {
 function chuan(v) { let s = 0; for (let i = 0; i < v.length; i++) s += v[i] * v[i]; s = 1 / Math.sqrt(s || 1); for (let i = 0; i < v.length; i++) v[i] *= s; return v; }
 function cham(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
 
-/** Điểm cao nhất của từng mã. Vector mẫu lưu Int8 với hệ số 127. Trả [[mã, điểm hình + điểm chữ, điểm hình]] */
-function so(v, k, chu, lo = loc) {
-  const diem = new Float32Array(soMa).fill(-1), n = mauCua.length;
-  for (let r = 0, p = 0; r < n; r++, p += D) {
-    const m = mauCua[r]; if (lo && !lo[m]) continue;
-    let s = 0;
-    for (let i = 0; i < D; i += 4) s += v[i] * mau[p + i] + v[i + 1] * mau[p + i + 1] + v[i + 2] * mau[p + i + 2] + v[i + 3] * mau[p + i + 3];
-    s /= 127;
-    if (s > diem[m]) diem[m] = s;
-  }
-  for (const x of day) { if (lo && !lo[x.sp]) continue; const s = cham(v, x.v) / 127; if (s > diem[x.sp]) diem[x.sp] = s; }
+/** Điểm hình cao nhất của từng mã. Vector mẫu lưu Int8 với hệ số 127. goc: tính cả vector từng góc của ảnh mẫu (dùng khi soi mảnh) */
+function diemHinh(v, lo = loc, goc = false) {
+  const diem = new Float32Array(soMa).fill(-1);
+  for (const [M, C] of goc && mauGoc ? [[mau, mauCua], [mauGoc.mau, mauGoc.cua]] : [[mau, mauCua]])
+    for (let r = 0, p = 0, n = C.length; r < n; r++, p += D) {
+      const m = C[r]; if (lo && !lo[m]) continue;
+      let s = 0;
+      for (let i = 0; i < D; i += 4) s += v[i] * M[p + i] + v[i + 1] * M[p + i + 1] + v[i + 2] * M[p + i + 2] + v[i + 3] * M[p + i + 3];
+      s /= 127;
+      if (s > diem[m]) diem[m] = s;
+    }
+  for (const x of day) { if ((lo && !lo[x.sp]) || (x.m && !goc)) continue; const s = cham(v, x.v) / 127; if (s > diem[x.sp]) diem[x.sp] = s; }
+  return diem;
+}
+/** Trả k mã cao nhất: [[mã, điểm hình + điểm chữ, điểm hình]] */
+function xepHang(diem, k, chu, lo = loc) {
   const top = [];
   for (let m = 0; m < soMa; m++) {
     if (lo && !lo[m]) continue;
@@ -78,6 +86,46 @@ function so(v, k, chu, lo = loc) {
   }
   return top;
 }
+const so = (v, k, chu, lo = loc) => xepHang(diemHinh(v, lo), k, chu, lo);
+
+/* ---------- soi vài mảnh: mỗi góc nhìn cho một bảng điểm, cộng dồn lại ---------- */
+let manh = [];                          // { diem: Float32Array theo mã, chu: các dòng chữ đọc được }
+/** Điểm một mảnh theo mã: góc giống nhất, pha thêm độ giống với vector trung bình của mã cho đỡ lệch vì một ảnh mẫu lạ */
+function diemManh(v) {
+  if (!tam) {
+    tam = new Float32Array(soMa * D); const n = new Float32Array(soMa);
+    for (let r = 0, p = 0; r < mauCua.length; r++, p += D) for (let i = 0, q = mauCua[r] * D; i < D; i++) tam[q + i] += mau[p + i];
+    for (let m = 0; m < soMa; m++) { let t = 0; for (let i = m * D; i < m * D + D; i++) t += tam[i] * tam[i]; n[m] = t; if (t) { t = 1 / Math.sqrt(t); for (let i = m * D; i < m * D + D; i++) tam[i] *= t; } }
+  }
+  const d = diemHinh(v, null, true), w = hcManh.tam;
+  for (let m = 0; m < soMa; m++) { if (d[m] <= -1) continue; let t = 0, co = 0; for (let i = 0, q = m * D; i < D; i++) { const x = tam[q + i]; t += v[i] * x; co += x * x; } if (co > .5) d[m] = (d[m] + w * t) / (1 + w); }
+  return d;
+}
+function gopManh(k) {
+  if (!manh.length) return { top: [], n: 0 };
+  const T = new Float32Array(soMa), n = manh.length, h = hcManh; let W = 0;
+  for (const x of manh) {
+    // mảnh nào chỉ rõ một mã (bỏ xa mã đứng thứ ba) thì nặng cân hơn mảnh trơn, mảnh nào cũng có
+    let a = -2, b = -2, c = -2; for (let m = 0; m < soMa; m++) { if (loc && !loc[m]) continue; const s = x.diem[m]; if (s > a) { c = b; b = a; a = s; } else if (s > b) { c = b; b = s; } else if (s > c) c = s; }
+    const w = h.nen + Math.min(1, h.k * (a - Math.max(c, .35))); if (!x.lp) x.lp = logP(x.diem, h.tau); W += w; for (let m = 0; m < soMa; m++) T[m] += w * x.lp[m];
+  }
+  const dong = manh.flatMap(x => x.chu || []), chu = dong.length && traChu ? traChu.tra(dong).diem : null, nhan = (h.a - h.giam / n) / W;
+  // đang tìm trong một phạm vi thì mã ngoài phạm vi vẫn được xét nhưng bị trừ nặng: chỉ nổi lên khi giống hơn hẳn (khách trả nhầm hàng, chọn nhầm hãng)
+  let trong = 0; if (loc) for (let m = 0; m < soMa; m++) trong += loc[m];
+  const phat = loc ? Math.log(.04 / Math.max(1, soMa - trong) / (.96 / Math.max(1, trong))) : 0, F = new Float32Array(soMa);
+  for (let m = 0; m < soMa; m++) F[m] = nhan * T[m] + (chu ? h.chu * chu[m] : 0) + (loc && !loc[m] ? phat : 0);
+  let max = -1e9; for (let m = 0; m < soMa; m++) if (F[m] > max) max = F[m];
+  let t = 0; for (let m = 0; m < soMa; m++) t += Math.exp(F[m] - max);
+  const top = []; for (let m = 0; m < soMa; m++) { const s = F[m]; if (s < max - 14) continue; let i = top.length; while (i > 0 && top[i - 1][1] < s) i--; top.splice(i, 0, [m, s]); if (top.length > k) top.pop(); }
+  return { top: top.map(([m, s]) => [m, Math.exp(s - max) / t, !loc || !!loc[m]]), n };
+}
+/** Điểm giống → log xác suất (softmax theo mọi mã), có sàn để một mảnh lạ không loại hẳn mã đúng */
+function logP(d, tau) {
+  let max = -2, t = 0; for (let m = 0; m < soMa; m++) if (d[m] > max) max = d[m];
+  const r = new Float32Array(soMa); for (let m = 0; m < soMa; m++) t += r[m] = Math.exp((d[m] - max) / tau);
+  for (let m = 0; m < soMa; m++) r[m] = Math.log(r[m] / t + hcManh.san); return r;
+}
+
 /** Ảnh mẫu của hai mã na ná nhau tới đâu (cosin lớn nhất). Hộp cùng dòng chỉ khác con số thì rất cao. */
 function giongMa(a, b) {
   const p = doan.get(a), q = doan.get(b); let max = 0; if (!p || !q) return 0;
@@ -88,7 +136,7 @@ const nen = v => { const q = new Int8Array(D); for (let i = 0; i < D; i++) q[i] 
 
 /** Đọc chữ trên khung ảnh lớn → điểm chữ theo mã, đoán hãng/IP */
 async function docHop(d) {
-  const t = performance.now(), v0 = nho && nho.slice(), dong = await docChu.doc(d.rgba, d.w, d.h, d.tuy || {}), cu = !!v0 && !!nho && cham(v0, nho) < .7, r = traChu.tra(dong), T = r.diem, h = hcChu;
+  const t = performance.now(), v0 = nho && nho.slice(), dong = await docChu.doc(d.rgba, d.w, d.h, d.tuy || {}), cu = !!v0 && !!nho && cham(v0, nho) < NC.cu, r = traChu.tra(dong), T = r.diem, h = hcChu;
   let max = 0; for (let i = 0; i < T.length; i++) if (T[i] > max) max = T[i];
   const co = max >= h.it; if (co && !cu) { const x = new Float32Array(soMa); for (let i = 0; i < soMa; i++) x[i] = h.nang * T[i] / (T[i] + h.nua); chuD = x; chuSo = r.so; chuV = nho && nho.slice(); }
   return { dong, ip: r.ip, brand: r.brand, max, co, cu, ms: performance.now() - t };
@@ -103,15 +151,23 @@ onmessage = async e => {
       const t = performance.now(), v = await vector(d.rgba);
       // cùng một cảnh thì trộn với các khung trước cho đỡ nhiễu; đổi món thì làm lại từ đầu
       const giong = nho ? cham(v, nho) : 0;
-      if (d.moi || !nho || giong < 0.62) nho = v.slice(); else { for (let i = 0; i < D; i++) nho[i] = nho[i] * 0.6 + v[i] * 0.4; chuan(nho); }
-      if (d.moi || (chuV && cham(nho, chuV) < .55)) { chuD = null; chuV = null; }      // đã sang món khác, bỏ chữ vừa đọc
+      if (d.moi || !nho || giong < NC.canh) nho = v.slice(); else { for (let i = 0; i < D; i++) nho[i] = nho[i] * 0.6 + v[i] * 0.4; chuan(nho); }
+      if (d.moi || (chuV && cham(nho, chuV) < NC.chu)) { chuD = null; chuV = null; }      // đã sang món khác, bỏ chữ vừa đọc
       vuaRoi = v;
-      const top = so(nho, d.k || 12, chuD), na = top.map((x, i) => i ? giongMa(top[0][0], x[0]) : 1);
+      const diem = diemHinh(nho, null), top = xepHang(diem, d.k || 12, chuD), na = top.map((x, i) => i ? giongMa(top[0][0], x[0]) : 1);
       const mon = vat ? 1 / (1 + Math.exp(-cham(nho, vat.w) - vat.b)) : 1;
-      postMessage({ viec: 'soi', lan: d.lan, top, na, mon, so: chuD && top.map(x => chuSo[x[0]]), v: nen(nho), giong, coChu: !!chuD, ms: performance.now() - t });
+      let ngoai = null; if (loc) for (let m = 0; m < soMa; m++) if (!loc[m] && (!ngoai || diem[m] > ngoai[1])) ngoai = [m, diem[m]];      // món ngoài phạm vi đang chọn giống nhất
+      postMessage({ viec: 'soi', lan: d.lan, top, na, mon, ngoai, so: chuD && top.map(x => chuSo[x[0]]), v: nen(nho), giong, coChu: !!chuD, ms: performance.now() - t });
     }
     else if (d.viec === 'moChu') { await moChu(d); postMessage({ viec: 'moChu', lan: d.lan, ok: 1 }); }
     else if (d.viec === 'chu') { if (!docChu) throw new Error('Chưa có bộ đọc chữ'); postMessage({ viec: 'chu', lan: d.lan, ...await docHop(d) }); }
+    else if (d.viec === 'mauGoc') { mauGoc = { mau: d.mau, cua: d.cua }; postMessage({ viec: 'mauGoc', lan: d.lan }); }
+    else if (d.viec === 'manh') {                         // thêm một góc nhìn (v), gắn chữ (chu) cho góc cuối, hoặc xoá hết
+      if (d.hc) hcManh = { ...hcManh, ...d.hc };
+      if (d.xoa) manh = []; else if (d.v) { const f = Float32Array.from(d.v, x => x / 127); manh.push({ diem: diemManh(chuan(f)), chu: [] }); if (manh.length > 14) manh.shift(); }
+      if (d.chu && manh.length) manh[manh.length - 1].chu.push(...d.chu);
+      postMessage({ viec: 'manh', lan: d.lan, ...gopManh(d.k || 12) });
+    }
     else if (d.viec === 'xep') { postMessage({ viec: 'xep', lan: d.lan, top: so(nho || new Float32Array(D), d.k, chuD, d.loc) }); }
     else if (d.viec === 'loc') { loc = d.loc || null; postMessage({ viec: 'loc', lan: d.lan }); }
     else if (d.viec === 'anh') {
@@ -122,8 +178,8 @@ onmessage = async e => {
       const v = d.v || nen(nho || vuaRoi); let quen = -1;                       // góc này máy đã thuộc tới đâu
       for (let r = 0; r < mauCua.length; r++) if (mauCua[r] === d.sp) quen = Math.max(quen, cham(v, mau.subarray(r * D, r * D + D)) / 16129);
       for (const x of day) if (x.sp === d.sp) quen = Math.max(quen, cham(v, x.v) / 16129);
-      if (quen < 0.94) day.push({ id: d.id, sp: d.sp, v });
-      postMessage({ viec: 'day', lan: d.lan, id: d.id, v, thuoc: quen >= 0.94 });
+      if (quen < NC.thuoc) day.push({ id: d.id, sp: d.sp, v, m: d.m });
+      postMessage({ viec: 'day', lan: d.lan, id: d.id, v, thuoc: quen >= NC.thuoc });
     }
     else if (d.viec === 'napDay') { day = d.ds; postMessage({ viec: 'napDay', lan: d.lan, n: day.length }); }
   } catch (err) { postMessage({ viec: d.viec, lan: d.lan, loi: String(err && err.message || err) }); }
