@@ -20,14 +20,14 @@ button,input{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--cam);outline-offset:2px}
 svg{fill:none;stroke:currentColor;stroke-width:1.900;stroke-linecap:round;stroke-linejoin:round;width:24px;height:24px;display:block}
 
-.nut{min-height:48px;padding:0 18px;border:1.500px solid var(--vien);border-radius:12px;background:var(--giay);font-weight:600;cursor:pointer;touch-action:manipulation}
+.nut{min-height:48px;padding:0 18px;border:1.5px solid var(--vien);border-radius:12px;background:var(--giay);font-weight:600;cursor:pointer;touch-action:manipulation}
 .nut:active{background:var(--nen)}
 .nut.chinh{background:var(--xanh);border-color:var(--xanh);color:#fff}
 .nut.dung{background:var(--chac);border-color:var(--chac);color:#fff}
 .nut.nhe{border-color:transparent;background:none;color:var(--loi)}
 .nut:disabled{opacity:.55}
 .hang{display:flex;gap:10px;flex-wrap:wrap}.hang>.nut{flex:1 1 auto}
-input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48px;padding:0 14px;border:1.500px solid var(--vien);border-radius:12px;background:#fff;font-size:17px}
+input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48px;padding:0 14px;border:1.5px solid var(--vien);border-radius:12px;background:#fff;font-size:17px}
 
 /* Bốn góc màu */
 .goc4{position:absolute;inset:0}
@@ -80,7 +80,7 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 /* Phiếu kết quả: như tem dán trên hộp, mã to nhất */
 .phieu{--a:clamp(92px,17dvh,150px);background:var(--giay);padding:14px 16px 12px;overflow:hidden;display:grid;align-content:start}
 .tem{display:grid;grid-template-columns:var(--a) minmax(0,1fr);gap:14px;align-content:start;height:100%;grid-template-rows:minmax(0,1fr) auto}
-.anh{display:grid;place-items:center;width:var(--a,104px);height:var(--a,104px);border:0;padding:0;border-radius:10px;background:#fff;overflow:hidden;color:var(--mo);font-size:13px;line-height:1.25;text-align:center;cursor:pointer;box-shadow:inset 0 0 0 1px var(--vien)}
+.anh{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;width:var(--a,104px);height:var(--a,104px);border:0;padding:0;border-radius:10px;background:#fff;overflow:hidden;color:var(--mo);font-size:13px;line-height:1.25;text-align:center;cursor:pointer;box-shadow:inset 0 0 0 1px var(--vien)}
 .anh img{width:100%;height:100%;object-fit:contain}
 .ma{font-size:clamp(38px,6.6dvh,56px);line-height:1;font-weight:800;letter-spacing:.01em}
 .tem .ten{margin-top:5px;font-weight:600;font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -93,9 +93,9 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .doan>p{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:600}
 .lien{border:0;background:none;padding:4px 0;color:var(--xanh);font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;white-space:nowrap}
 .day{display:flex;gap:10px;overflow-x:auto;margin:0 -16px;padding:2px 16px 6px;scroll-snap-type:x proximity;scrollbar-width:none}.day::-webkit-scrollbar{display:none}
-.the{flex:0 0 112px;scroll-snap-align:start;display:grid;align-content:start;gap:2px;padding:6px;border:1.500px solid var(--vien);border-radius:12px;background:#fff;text-align:left;cursor:pointer;touch-action:manipulation}
+.the{flex:0 0 112px;scroll-snap-align:start;display:grid;align-content:start;gap:2px;padding:6px;border:1.5px solid var(--vien);border-radius:12px;background:#fff;text-align:left;cursor:pointer;touch-action:manipulation}
 .the:first-child{border-color:var(--cam)}
-.the .anh{width:100%;height:clamp(76px,12.5dvh,108px);box-shadow:none;pointer-events:none}
+.the .anh{display:grid;width:100%;height:clamp(76px,12.5dvh,108px);box-shadow:none;pointer-events:none}
 .the b{font-size:18px;line-height:1.15;font-weight:800}
 .the span{font-size:13px;line-height:1.3;color:var(--mo);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .trongRong{display:grid;gap:10px;align-content:center;height:100%}
@@ -116,7 +116,7 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 
 .luoi{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px}
 .luoi .the{flex:none}.luoi .the:first-child{border-color:var(--vien)}.luoi .the .anh{height:96px}
-.luoi p{grid-column:1/-1}
+.luoi p,.luoi>.nut{grid-column:1/-1}.luoi>.nut{justify-self:start}
 
 /* Hộp nổi */
 .hop{width:min(520px,100%);max-width:100%;max-height:min(88dvh,820px);margin:auto auto 0;padding:0;border:0;border-radius:22px 22px 0 0;background:var(--giay);color:inherit;overflow:auto;overscroll-behavior:contain}

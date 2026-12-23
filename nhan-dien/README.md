@@ -9,7 +9,7 @@ Web app soi camera để biết món hàng là gì, mã nào. Có hộp hay khô
 
 1. **Mã vạch** trên tem TOTY hoặc mã vạch gốc đã học: chắc chắn, dùng trước.
 2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn.
-3. **Dạy máy**: mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc nhìn đó (và mã vạch lạ vừa thấy trên hộp).
+3. **Dạy máy**: mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc nhìn đó (và mã vạch lạ vừa thấy trên hộp). Góc đã dạy giữ trên máy kèm một ảnh nhỏ 224×224, nên đổi mô hình vẫn dùng tiếp được; chỉ ra khỏi máy khi người dùng bấm Xuất.
 
 ## Các tệp
 

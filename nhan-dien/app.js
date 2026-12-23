@@ -62,9 +62,12 @@ async function moCamera() {
     navigator.mediaDevices.enumerateDevices().then(d => { $('bDoi').hidden = d.filter(x => x.kind === 'videoinput').length < 2; }).catch(() => {});
     t.addEventListener('ended', () => { if (!document.hidden && !$('tSoi').hidden) loiCamera({ name: 'NgatCamera' }); });
     if (!$('tSoi').hidden) nd.batDau(v, khungVideo);
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(k => { thuc = k; }).catch(() => {});      // đang soi thì màn hình không tự tắt
   } catch (e) { loiCamera(e); }
 }
-function tatCamera() { nd.dung(); if (dong) dong.getTracks().forEach(t => t.stop()); dong = null; $('video').srcObject = null; }
+let thuc = null, caiApp = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); caiApp = e; });
+function tatCamera() { nd.dung(); if (thuc) { thuc.release().catch(() => {}); thuc = null; } if (dong) dong.getTracks().forEach(t => t.stop()); dong = null; $('video').srcObject = null; }
 function loiCamera(e) {
   $('nhac').textContent = ''; $('mayLoi').hidden = false;
   $('mayLoiChu').textContent = trongApp() ? 'App đang mở bên trong Zalo hoặc Facebook nên không dùng được camera. Bấm dấu ⋯ ở góc màn hình, chọn mở bằng Safari hoặc Chrome.'
@@ -112,14 +115,14 @@ function veTrong() {
 function veDoan(x) {
   const khoa = x.ung.slice(0, 6).map(u => u.ma).join();
   if (hien.kieu === 'doan' && (hien.khoa === khoa || Date.now() - hien.luc < 700)) return;
-  hien = { kieu: 'doan', khoa, luc: Date.now(), ung: x.ung, v: x.v };
+  hien = { kieu: 'doan', khoa, luc: Date.now(), ung: x.ung, v: x.v, anh: nd.chup() };
   $('phieu').replaceChildren(E('div', { class: 'doan' },
     E('p', {}, x.sinhDoi ? 'Nhiều mã giống nhau, xem số trên hộp' : 'Có thể là một trong các mã này', E('button', { class: 'lien', type: 'button', onclick: moChon }, 'Mã khác')),
     E('div', { class: 'day' }, x.ung.slice(0, 6).map(u => the(u.sp, sp => chonDung(sp, 'chon'), x.sinhDoi)))));
 }
 function veGiu(g) {
   if (hien.kieu === 'giu' && hien.i === g.i && hien.nguon === g.nguon) return;
-  const moi = !(hien.kieu === 'giu' && hien.i === g.i); hien = { kieu: 'giu', i: g.i, nguon: g.nguon, ung: g.ung || [], v: g.v };
+  const moi = !(hien.kieu === 'giu' && hien.i === g.i); hien = { kieu: 'giu', i: g.i, nguon: g.nguon, ung: g.ung || [], v: g.v, anh: g.anh };
   const sp = g.sp, cach = g.nguon === 'vach' ? 'Đọc từ mã vạch' : g.nguon === 'chon' ? 'Đã chọn tay' : g.nguon === 'gemini' ? 'Gemini gợi ý, đã chọn' : 'Nhận bằng hình, chắc ' + Math.min(99, Math.floor(g.p * 100)) + '%';
   $('phieu').replaceChildren(E('div', { class: 'tem' + (moi ? ' hien' : '') },
     oAnh(sp, { onclick: () => moChiTiet(sp), 'aria-label': 'Xem chi tiết ' + sp.ma }),
@@ -152,13 +155,13 @@ nd.addEventListener('vachla', e => bao('Mã vạch ' + e.detail + ' không có t
 
 /** Người dùng xác nhận mã đúng: ghi sổ và cho máy nhớ luôn góc nhìn này */
 async function chonDung(sp, nguon) {
-  const v = hien.v; dongHop();
+  const { v, anh } = hien; dongHop();
   const x = dongCuoi && so.find(y => y.id === dongCuoi);
   if (nguon === 'dung' && x && x.ma === sp.ma) x.ok = 1;
   else if (x && !x.ok && hien.kieu === 'giu') { x.ma = sp.ma; x.ok = 1; x.nguon = nguon; }      // sửa dòng vừa ghi nhầm
   else { dongCuoi = ghiSo(sp.ma, nguon); so[so.length - 1].ok = 1; }
   luuSo();
-  try { const r = v ? await nd.day(sp.ma, v) : { thuoc: true }; bao(`Đã ghi ${sp.ma}` + (r.vach ? ', máy học luôn mã vạch trên hộp' : r.thuoc ? '' : ', lần sau máy nhận chắc hơn')); } catch (e) { bao('Đã ghi ' + sp.ma); }
+  try { const r = v ? await nd.day(sp.ma, v, anh) : { thuoc: true }; bao(`Đã ghi ${sp.ma}` + (r.vach ? ', máy học luôn mã vạch trên hộp' : r.thuoc ? '' : ', lần sau máy nhận chắc hơn')); } catch (e) { bao('Đã ghi ' + sp.ma); }
   if (nguon === 'dung') { hien = { kieu: '' }; veGiu({ i: sp.i, sp, nguon: 'chon', p: 1 }); giuTay = true; setTimeout(() => { giuTay = false; }, 900); return; }
   giuTay = true; hien = { kieu: '' }; veGiu({ i: sp.i, sp, nguon, p: 1 }); $('khungNgam').dataset.tt = 'giu'; nhac('');
   setTimeout(() => { giuTay = false; nd.boQua(); }, 2200);
@@ -241,10 +244,15 @@ async function taiVe(chu, ten, loai) {
 
 /* ---------- tra mã ---------- */
 let traHen;
+/** Mã chưa có ảnh mẫu và chưa ai dạy trên máy này: máy chỉ nhận được bằng mã vạch */
+function nutThieu() {
+  const day = new Set(nd.daDay.map(x => x.ma)), ds = nd.sp.filter(s => !s.coAnh && !day.has(s.ma)).sort((a, b) => a.moi - b.moi || !a.ten - !b.ten || a.i - b.i);
+  return ds.length ? [E('button', { class: 'nut', type: 'button', onclick: () => $('traDs').replaceChildren(E('p', { class: 'phu' }, 'Các mã này chưa có ảnh nên chỉ nhận được bằng mã vạch. Có hàng trong tay thì bấm vào mã rồi dạy máy bằng camera.'), ...ds.map(sp => the(sp, moChiTiet))) }, `Xem ${ds.length} mã chưa có ảnh`)] : [];
+}
 $('q').addEventListener('input', () => { clearTimeout(traHen); traHen = setTimeout(veTra, 120); });
 function veTra() {
   const q = $('q').value.trim();
-  if (!q) { $('traDs').replaceChildren(E('p', { class: 'phu' }, `${nd.sp.length.toLocaleString('vi-VN')} mã theo product list ngày ${nd.pb.ngay.split('-').reverse().join('/')}, trong đó ${nd.sp.filter(s => s.coAnh).length.toLocaleString('vi-VN')} mã có ảnh để nhận bằng hình.`)); return; }
+  if (!q) { $('traDs').replaceChildren(E('p', { class: 'phu' }, `${nd.sp.length.toLocaleString('vi-VN')} mã theo product list ngày ${nd.pb.ngay.split('-').reverse().join('/')}, trong đó ${nd.sp.filter(s => s.coAnh).length.toLocaleString('vi-VN')} mã có ảnh để nhận bằng hình.`), ...nutThieu()); return; }
   const ds = nd.tim(q, 60); $('traDs').replaceChildren(...(ds.length ? ds.map(sp => the(sp, moChiTiet)) : [E('p', { class: 'phu' }, 'Không thấy mã nào khớp. Thử gõ ít chữ hơn, không cần dấu.')]));
 }
 
@@ -254,6 +262,9 @@ $('bCai').onclick = () => {
   const nDay = nd.daDay.length, maDay = new Set(nd.daDay.map(x => x.ma)).size, qr = E('div');
   moHop('Cài đặt',
     E('div', {}, gat('am', 'Kêu khi nhận ra'), gat('rung', 'Rung khi nhận ra'), gat('den', 'Tự bật đèn khi tối')),
+    !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && E('div', { class: 'muc' }, E('h3', {}, 'Cài lên màn hình chính'),
+      caiApp ? E('button', { class: 'nut', type: 'button', onclick: async () => { const c = caiApp; caiApp = null; dongHop(); await c.prompt(); } }, 'Cài app')
+        : E('p', { class: 'phu' }, /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'Trong Safari, bấm nút Chia sẻ rồi chọn Thêm vào MH chính.' : 'Mở menu của trình duyệt rồi chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.')),
     E('div', { class: 'muc' }, E('h3', {}, 'Cho nhân viên dùng'), E('p', { class: 'phu' }, 'Nhân viên mở camera điện thoại, quét mã QR này là vào app, khỏi gõ mã. Chỉ đưa cho người trong kho.'),
       E('button', { class: 'nut', type: 'button', onclick: async ev => { if (qr.firstChild) { qr.replaceChildren(); ev.target.textContent = 'Hiện mã QR'; return; } const { default: q } = await import('./loi/ma-qr.mjs'); const m = q(0, 'M'); m.addData(new URL('./', location.href).href.split('#')[0] + '#' + nho.doc('ma', '')); m.make(); qr.className = 'qr'; qr.innerHTML = m.createSvgTag({ scalable: true, margin: 2 }); ev.target.textContent = 'Ẩn mã QR'; } }, 'Hiện mã QR'), qr),
     E('div', { class: 'muc' }, E('h3', {}, 'Phần đã dạy máy'), E('p', { class: 'phu' }, nDay ? `Máy này đã nhớ thêm ${nDay} góc của ${maDay} mã. Xuất ra để chép sang máy khác hoặc gộp vào dữ liệu chung.` : 'Chưa dạy góc nào. Mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc đó và lần sau nhận chắc hơn.'),
