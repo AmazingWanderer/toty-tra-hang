@@ -108,13 +108,14 @@ function khungVideo() {
 }
 
 /* ---------- ảnh mẫu, thẻ món hàng ---------- */
-function oAnh(sp, thuoc = {}) {
+/** trong: món bên trong hộp mà máy vừa thấy (một nhân vật, một con quay) thì hiện đúng hình món đó thay cho hình cả hộp */
+function oAnh(sp, thuoc = {}, trong = null) {
   const o = E(thuoc.onclick ? 'button' : 'span', { class: 'anh', type: thuoc.onclick ? 'button' : null, ...thuoc });
-  if (!sp.coAnh) { o.textContent = 'Chưa có ảnh'; return o; }
-  nd.anh(sp).then(u => { o.replaceChildren(E('img', { src: u, alt: '', decoding: 'async' })); }).catch(() => { o.textContent = 'Chưa tải được ảnh'; });
+  if (!sp.coAnh && !trong) { o.textContent = 'Chưa có ảnh'; return o; }
+  (trong ? nd.anhTrong(trong).catch(e => { trong = null; if (!sp.coAnh) throw e; return nd.anh(sp); }) : nd.anh(sp)).then(u => { o.replaceChildren(E('img', { src: u, alt: '', decoding: 'async' }), trong ? E('i', {}, 'bên trong') : ''); }).catch(() => { o.textContent = 'Chưa tải được ảnh'; });
   return o;
 }
-const the = (sp, bam, soHop, pt) => E('button', { class: 'the', type: 'button', onclick: () => bam(sp) }, oAnh(sp), pt && E('em', {}, pt), E('b', {}, sp.ma), E('span', {}, soHop && sp.model ? 'Số trên hộp: ' + sp.model : sp.ngan || 'Chưa có tên'));
+const the = (sp, bam, soHop, pt, trong, chung) => E('button', { class: 'the', type: 'button', onclick: () => bam(sp) }, oAnh(sp, {}, trong), pt && E('em', {}, pt), E('b', {}, sp.ma), E('span', {}, soHop && sp.model ? 'Số trên hộp: ' + sp.model : trong && trong.ten && !chung ? trong.ten : sp.ngan || 'Chưa có tên'));
 const nhan2 = sp => [sp.brand, sp.ip].filter(Boolean).join(', ') || sp.dm;
 
 /* ---------- phiếu kết quả ---------- */
@@ -133,13 +134,13 @@ function veTrong() {
 const tenDong = dg => dg && (dg.ip || dg.brand) || '';
 /** Chưa chốt được một mã: đưa các mã gần nhất, kèm tên hãng/IP nếu đã thấy */
 function veDoan(x) {
-  const la = x.tt === 'la', ng = x.ung[0] && x.ung[0].ngoai, dg = !ng && tenDong(x.dong) ? x.dong : null, khoa = [la, tenDong(dg), dg && dg.nguon, ...x.ung.slice(0, 6).map(u => u.ma)].join();
+  const la = x.tt === 'la', ng = x.ung[0] && x.ung[0].ngoai, dg = !ng && tenDong(x.dong) ? x.dong : null, khoa = [la, tenDong(dg), dg && dg.nguon, ...x.ung.slice(0, 6).map((u, i) => u.ma + (!i && u.trong ? u.trong.k : ''))].join();
   if (hien.kieu === 'doan' && (hien.khoa === khoa || Date.now() - hien.luc < 700)) { hien.v = x.v; return; }
   hien = { kieu: 'doan', khoa, luc: Date.now(), ung: x.ung, v: x.v, anh: nd.chup(), dong: dg };
-  const n = dg ? nd.soMaDong(dg) : 0, tua = ng ? 'Có vẻ ngoài phạm vi đang chọn' : x.sinhDoi ? 'Nhiều mã giống nhau, xem số trên hộp' : dg ? (dg.nguon === 'chu' ? 'Trên hộp có tên ' : 'Giống dòng ') + tenDong(dg) : la ? 'Chưa chắc, gần giống nhất' : 'Có thể là một trong các mã này';
+  const n = dg ? nd.soMaDong(dg) : 0, roi = x.ung[0] && x.ung[0].trong, chung = !!roi && x.ung.some((u, i) => i && u.trong && u.trong.k === roi.k), tua = ng ? 'Có vẻ ngoài phạm vi đang chọn' : x.sinhDoi ? (chung ? 'Nhiều mã có món này' : roi ? 'Nhiều mã giống nhau' : 'Nhiều mã giống nhau, xem số trên hộp') : dg ? (dg.nguon === 'chu' ? 'Trên hộp có tên ' : 'Giống dòng ') + tenDong(dg) : la ? 'Chưa chắc, gần giống nhất' : 'Có thể là một trong các mã này';
   $('phieu').replaceChildren(E('div', { class: 'doan' },
     E('p', {}, E('span', {}, tua), E('button', { class: 'lien', type: 'button', onclick: moChon }, n > 6 && !x.sinhDoi && (la || dg.nguon === 'chu') ? `Xem cả ${n} mã` : 'Mã khác')),
-    E('div', { class: 'day' }, x.ung.slice(0, 6).map(u => the(u.sp, sp => chonDung(sp, 'chon'), x.sinhDoi)))));
+    E('div', { class: 'day' }, x.ung.slice(0, 6).map(u => the(u.sp, sp => chonDung(sp, 'chon'), x.sinhDoi && !roi, '', u.trong, chung)))));
 }
 /* ---------- ba kiểu soi: 'mon' nguyên món, 'manh' vài mảnh, 'ma' chỉ đọc QR và barcode ---------- */
 let soiManh = false, quetMa = false;
@@ -171,8 +172,8 @@ function veGiu(g) {
   const moi = !(hien.kieu === 'giu' && hien.i === g.i); hien = { kieu: 'giu', i: g.i, nguon: g.nguon, ung: g.ung || [], v: g.v, anh: g.anh };
   const sp = g.sp, cach = g.nguon === 'vach' ? 'Đọc từ mã vạch' : g.nguon === 'chon' ? 'Đã chọn tay' : g.nguon === 'gemini' ? 'Gemini gợi ý, đã chọn' : (g.nguon === 'chu' ? 'Nhận bằng hình và chữ trên hộp, chắc ' : 'Nhận bằng hình, chắc ') + Math.min(99, Math.floor(g.p * 100)) + '%';
   $('phieu').replaceChildren(E('div', { class: 'tem' + (moi ? ' hien' : '') },
-    oAnh(sp, { onclick: () => moChiTiet(sp), 'aria-label': 'Xem chi tiết ' + sp.ma }),
-    E('div', {}, E('div', { class: 'ma' }, sp.ma), E('div', { class: 'ten' }, sp.ten || 'Chưa có tên'), E('div', { class: 'cach' }, E('b', {}, cach), nhan2(sp) ? ' ' : '', nhan2(sp) && '– ' + nhan2(sp))),
+    oAnh(sp, { onclick: () => moChiTiet(sp), 'aria-label': 'Xem chi tiết ' + sp.ma }, g.trong),
+    E('div', {}, E('div', { class: 'ma' }, sp.ma), E('div', { class: 'ten' }, g.trong && g.trong.ten ? g.trong.ten + ', trong ' : '', sp.ten || 'Chưa có tên'), E('div', { class: 'cach' }, E('b', {}, cach), nhan2(sp) ? ' ' : '', nhan2(sp) && '– ' + nhan2(sp))),
     g.nguon === 'chon' || g.nguon === 'gemini'
       ? E('div', { class: 'hang' }, E('button', { class: 'nut chinh', type: 'button', onclick: tiep }, 'Soi món tiếp'), E('button', { class: 'nut', type: 'button', onclick: moChon }, 'Đổi mã'))
       : E('div', { class: 'hang' }, E('button', { class: 'nut dung', type: 'button', onclick: () => chonDung(sp, 'dung') }, 'Đúng'), E('button', { class: 'nut', type: 'button', onclick: moChon }, 'Sai mã'))));
@@ -327,8 +328,15 @@ function moChiTiet(sp) {
   const n = nd.daDay.filter(x => x.ma === sp.ma).length, hoc = [...nd.vachHoc].filter(x => x[1] === sp.ma).map(x => x[0]).join(', ');
   const d = [['Mã', sp.ma], ['Barcode tem', sp.vach], ['Mã vạch gốc', hoc], ['Model hãng', sp.model], ['Brand', sp.brand], ['IP', sp.ip], ['Danh mục', sp.dm], ['Tình trạng', sp.moi ? 'Chưa chốt (TBC)' : '']].filter(x => x[1]);
   moHop(sp.ma, oAnhTo(sp), E('p', { style: 'font-weight:600' }, sp.ten || 'Chưa có tên'), E('dl', {}, d.flatMap(([a, b]) => [E('dt', {}, a), E('dd', {}, b)])),
+    oTrong(sp),
     E('button', { class: 'nut chinh', type: 'button', onclick: () => batDay(sp) }, sp.coAnh ? 'Dạy máy nhận món này rõ hơn' : 'Chưa có ảnh mẫu, dạy máy bằng camera'),
     (n > 0 || hoc) && E('button', { class: 'nut nhe', type: 'button', onclick: async () => { await nd.quen(sp.ma); bao('Đã xóa phần đã dạy của ' + sp.ma); dongHop(); } }, 'Xóa phần đã dạy của mã này'));
+}
+/** Các món bên trong của một mã: nhân vật của hộp mù, từng con quay… (máy nhận được khi cầm rời) */
+function oTrong(sp) {
+  const ds = nd.monTrong(sp); if (!ds.length) return ''; let toi = 12; const o = E('div', { class: 'luoi nho' });
+  const ve = () => o.replaceChildren(...ds.slice(0, toi).map(x => E('div', { class: 'mon' }, oAnh(sp, {}, x), x.ten || x.tc ? E('span', {}, [x.ten, x.tc && '(tham chiếu)'].filter(Boolean).join(' ')) : '')), ds.length > toi ? E('button', { class: 'nut', type: 'button', onclick: () => { toi = ds.length; ve(); } }, `Hiện cả ${ds.length} hình`) : ''); ve();
+  return E('div', { class: 'muc' }, E('h3', {}, 'Bên trong có'), E('p', { class: 'phu' }, 'Hình từng món cầm rời mà máy đã học.' + (ds.some(x => x.tc) ? ' Hình ghi "tham chiếu" lấy từ nguồn Trung Quốc hoặc web, bản bán ở Việt Nam có thể khác đôi chút.' : '')), o);
 }
 const oAnhTo = sp => { const o = oAnh(sp); o.classList.add('toAnh'); return o; };
 
@@ -401,7 +409,7 @@ $('tep').onchange = async e => {
     const [ma, r] = await Promise.all([nd.docMaAnh(f).catch(() => []), nd.nhanAnh(f)]), u = URL.createObjectURL(f), a = E('span', { class: 'anh toAnh' }, E('img', { src: u, alt: 'Ảnh vừa chọn' })), co = ma.filter(x => x.sp), khac = ma.filter(x => !x.sp && x.t);
     if (co.length || (quetMa && ma.length)) moHop(co.length ? 'Đọc được ' + [...new Set(co.map(x => x.sp.ma))].join(', ') : 'Mã trong ảnh', a, co.length > 0 && E('div', { class: 'luoi' }, [...new Map(co.map(x => [x.sp.ma, x.sp])).values()].map(sp => the(sp, moChiTiet))), ...khac.flatMap(x => [E('p', { class: 'phu' }, tenMa(x)), noiDung(x.t), nutMa(x)]), !co.length && !khac.length && E('p', { class: 'phu' }, 'Đây là mã cài app, bên trong có khóa riêng nên không hiện ra.'));
     else if (quetMa) moHop('Không thấy mã nào trong ảnh', a, E('p', { class: 'phu' }, 'Chọn ảnh chụp gần, rõ nét và đủ bốn cạnh của mã.'));
-    else moHop(r.p > .9 && r.co ? 'Nhiều khả năng là ' + r.ung[0].ma : r.co ? 'Có thể là' : 'Chưa chắc, gần giống nhất', a, E('div', { class: 'luoi' }, r.ung.map(x => the(x.sp, moChiTiet))), ...khac.flatMap(x => [E('p', { class: 'phu' }, tenMa(x) + ' trong ảnh'), noiDung(x.t), nutMa(x)]));
+    else moHop(r.co && r.ung[0].trong && r.ung.some((x, i) => i && x.trong && x.trong.k === r.ung[0].trong.k) ? 'Nhiều mã có món này' : r.p > .9 && r.co ? 'Nhiều khả năng là ' + r.ung[0].ma : r.co ? 'Có thể là' : 'Chưa chắc, gần giống nhất', a, E('div', { class: 'luoi' }, r.ung.map(x => the(x.sp, moChiTiet, false, '', x.trong))), ...khac.flatMap(x => [E('p', { class: 'phu' }, tenMa(x) + ' trong ảnh'), noiDung(x.t), nutMa(x)]));
   } catch (er) { bao('Không đọc được ảnh này'); }
 };
 

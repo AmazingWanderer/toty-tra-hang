@@ -85,7 +85,7 @@ export class NhanDien extends EventTarget {
   constructor() {
     super();
     this.sp = []; this.chiSo = new Map(); this.vach = new Map(); this.pb = null;
-    this._cho = new Map(); this._choMa = new Map(); this._lan = 0; this.quetMa = false; this._chay = false; this._anh = new Map(); this._goi = new Map();
+    this._cho = new Map(); this._choMa = new Map(); this._lan = 0; this.trong = []; this._anhT = new Map(); this._goiT = new Map(); this.quetMa = false; this._chay = false; this._anh = new Map(); this._goi = new Map();
     this._xoa();
   }
 
@@ -120,18 +120,18 @@ export class NhanDien extends EventTarget {
     this.vachHoc = new Map(((await so('readonly', s => s.getAll(), 'vach').catch(() => [])) || []).map(x => [x.v, x.ma]));
     await this._napDay();
     tien({ phanTram: 100, buoc: 'xong' }); this._don(); this._chuyenDay(het.filter(x => x.ban !== pb.moHinh.f)).catch(() => {});
-    this._nen = (async () => { await this._moChu().catch(e => { this.loiChu = e.message; }); await this._thuGpu(mh).catch(() => {}); })();
+    this._nen = (async () => { await this._taiTrong(); await this._moChu().catch(e => { this.loiChu = e.message; }); await this._thuGpu(mh).catch(() => {}); })();
     return this;
   }
   async _don() {
-    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f), ...(this.pb.chu ? [this.pb.chu.do.f, this.pb.chu.doc.f] : []), ...(this.pb.goc ? [this.pb.goc.f] : []), ...(this._giuThem || [])]);
+    const k = await kho(); if (!k) return; const giu = new Set(['phien-ban.json', this.pb.mucLuc.f, this.pb.moHinh.f, ...this.pb.anh.map(a => a.f), ...(this.pb.chu ? [this.pb.chu.do.f, this.pb.chu.doc.f] : []), ...(this.pb.goc ? [this.pb.goc.f] : []), ...(this.pb.trong ? [this.pb.trong.f, ...this.pb.anhTrong.map(a => a.f)] : []), ...(this._giuThem || [])]);
     for (const q of await k.keys()) if (!giu.has(q.url.split('/').pop())) await k.delete(q);
   }
   _vach(v, i) { this.vach.set(v, i); if (/^0\d{12}$/.test(v)) this.vach.set(v.slice(1), i); if (/^\d{12}$/.test(v)) this.vach.set('0' + v, i); }
   /** Có bản dữ liệu mới trên máy chủ: tải ngầm cho đủ rồi mới ghi nhận, lần mở sau dùng ngay */
   async _taiBanMoi(m) {
-    if (m.j.dinhDang > 1) return; try { await Promise.all([m.j.mucLuc, m.j.moHinh, ...(m.j.chu ? [m.j.chu.do, m.j.chu.doc] : [])].map(x => layTep(x.f))); } catch (e) { return; }
-    this._giuThem = [m.j.mucLuc.f, m.j.moHinh.f, ...(m.j.chu ? [m.j.chu.do.f, m.j.chu.doc.f] : [])]; await m.nho(); this.dispatchEvent(new CustomEvent('banmoi', { detail: m.j }));
+    if (m.j.dinhDang > 1) return; try { await Promise.all([m.j.mucLuc, m.j.moHinh, ...(m.j.trong ? [m.j.trong] : []), ...(m.j.chu ? [m.j.chu.do, m.j.chu.doc] : [])].map(x => layTep(x.f))); } catch (e) { return; }
+    this._giuThem = [m.j.mucLuc.f, m.j.moHinh.f, ...(m.j.trong ? [m.j.trong.f] : []), ...(m.j.chu ? [m.j.chu.do.f, m.j.chu.doc.f] : [])]; await m.nho(); this.dispatchEvent(new CustomEvent('banmoi', { detail: m.j }));
   }
   /** Thợ nhận hình: thử nhiều luồng trước, không được thì một luồng */
   async _moTho(mh) {
@@ -172,6 +172,7 @@ export class NhanDien extends EventTarget {
     if (giong(r.v, this._mauThu) < .995 || r.ms > cpu * .8) { r.w.terminate(); kho.ghi('khong:' + dau); return; }
     const w = r.w; w.onmessage = q => this._nhanTho(q.data); w.postMessage(this._mauGoi);
     if (this.coChu) await this._moChu(w).catch(() => { this.coChu = false; });
+    if (this._trongGoi) await this._hoi(this._trongGoi, [], w).catch(() => {});
     if (this._gocGoi) await this._hoi(this._gocGoi, [], w).catch(() => {});
     while (this._banHinh || this._banChu) await new Promise(s => setTimeout(s, 15));      // đợi khung đang xét xong rồi mới đổi
     const cuTho = this.thoHinh; this.thoHinh = w; this.may = 'gpu'; this._moi = true;
@@ -186,7 +187,10 @@ export class NhanDien extends EventTarget {
   timVach(v) { v = String(v).trim(); const i = this.vach.get(v); return i != null ? this.sp[i] : this.vachHoc.has(v) ? this.mon(this.vachHoc.get(v)) : null; }
   tim(q, toiDa = 60) {
     const bo = s => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
-    if (!this._chu) this._chu = this.sp.map(s => bo([s.ma, s.ten, s.brand, s.ip, s.model, s.vach, s.dm].join(' ')));
+    if (!this._chu) {
+      const t = new Map(); for (const x of this.trong) if (x.ten) for (const i of x.ma) t.set(i, (t.get(i) || new Set()).add(x.ten));      // tìm được cả theo tên nhân vật bên trong hộp mù
+      this._chu = this.sp.map((s, i) => bo([s.ma, s.ten, s.brand, s.ip, s.model, s.vach, s.dm, ...(t.get(i) || [])].join(' ')));
+    }
     const tu = bo(q).split(/\s+/).filter(Boolean); if (!tu.length) return [];
     const ra = [];
     this._chu.forEach((c, i) => { if (tu.every(t => c.includes(t))) { const s = this.sp[i], m = bo(s.ma); ra.push([(m === tu[0] ? 100 : m.startsWith(tu[0]) ? 50 : 0) + (s.model && bo(s.model) === tu[0] ? 80 : 0) + (s.coAnh ? 1 : 0), s]); } });
@@ -220,7 +224,29 @@ export class NhanDien extends EventTarget {
     return this._goi.get(k);
   }
   /** Tải sẵn mọi ảnh mẫu để dùng khi mất mạng */
-  async taiHetAnh(tien = () => {}) { const n = this.pb.anh.length; for (let k = 0; k < n; k++) { await layTep(this.pb.anh[k].f); tien((k + 1) / n); } }
+  async taiHetAnh(tien = () => {}) { const ds = [...this.pb.anh, ...(this.pb.anhTrong || [])], n = ds.length; for (let k = 0; k < n; k++) { await layTep(ds[k].f); tien((k + 1) / n); } }
+
+  /* ---------- món bên trong: từng nhân vật của hộp mù, từng con quay, tay phóng… ---------- */
+  /** Vector của các món bên trong: tải ngầm ngay sau khi app soi được. Mỗi món: { k, ma: [chỉ số mã], ten, goi, viTri, hop: đây là vỏ hộp chứ không phải món, tc: ảnh tham chiếu lấy từ nguồn ngoài } */
+  async _taiTrong() {
+    if (!this.pb.trong) return;
+    try {
+      const b = await giaiNen(await giaiMa(this._khoa, await layTep(this.pb.trong.f))), dv = new DataView(b), lj = dv.getUint32(0, true), T = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, lj)));
+      let p = 4 + lj; p += (4 - p % 4) % 4; const cua = new Uint16Array(b.slice(p, p + 2 * T.n)); p += 2 * T.n; p += (4 - p % 4) % 4; const mau = new Int8Array(b.slice(p, p + T.n * this.J.chieu));
+      this.trong = T.mon.map((x, k) => ({ k, ma: x[0], ten: T.ten[x[1]], goi: x[2], viTri: x[3], hop: x[2] < 0, tc: !!x[4] }));
+      const dau = new Uint32Array(this.trong.length + 1), ds = []; this.trong.forEach((x, k) => { ds.push(...x.ma); dau[k + 1] = ds.length; });
+      this._trongGoi = { viec: 'mauTrong', mau, cua, dau, ma: Uint16Array.from(ds) }; await this._hoi(this._trongGoi); this._chu = null; this.dispatchEvent(new CustomEvent('cotrong', { detail: this.trong.length }));
+    } catch (e) { this.loiTrong = e.message; }
+  }
+  /** Các món bên trong của một mã, mỗi tên một hình */
+  monTrong(sp) { const co = new Set(); return sp ? this.trong.filter(x => !x.hop && x.ma.includes(sp.i) && !(x.ten && (co.has(x.ten) || !co.add(x.ten)))) : []; }
+  /** Ảnh của một món bên trong (blob URL) */
+  async anhTrong(x) {
+    if (this._anhT.has(x.k)) return this._anhT.get(x.k);
+    if (!this._goiT.has(x.goi)) this._goiT.set(x.goi, layTep(this.pb.anhTrong[x.goi].f).then(b => giaiMa(this._khoa, b)).catch(e => { this._goiT.delete(x.goi); throw e; }));
+    const g = await this._goiT.get(x.goi), n = new DataView(g).getUint32(x.viTri, true), u = URL.createObjectURL(new Blob([new Uint8Array(g, x.viTri + 4, n)], { type: 'image/webp' }));
+    this._anhT.set(x.k, u); return u;
+  }
 
   /* ---------- dạy máy ---------- */
   /** Ảnh JPEG 224×224 của đúng khung vừa xét. Gọi ngay trong lúc nhận sự kiện 'trangthai'. Ảnh này giữ kèm góc đã dạy, để đổi mô hình thì tính lại được. */
@@ -372,22 +398,23 @@ export class NhanDien extends EventTarget {
     return ra;
   }
   /** Xác suất đúng của mã đứng đầu, hiệu chỉnh từ bài đo lúc huấn luyện (có chữ thì dùng bộ số riêng) */
-  _tin(top, coChu) {
-    const h = coChu && this.hc.tinChu ? this.hc.tinChu : this.hc, [m, s1] = top[0], n1 = this.nhom[m]; let s2 = -1;
-    for (let i = 1; i < top.length; i++) if (n1 < 0 || this.nhom[top[i][0]] !== n1) { s2 = top[i][1]; break; }
+  /** trs: món bên trong khớp nhất của từng mã trong top (-1 là khớp với ảnh cả hộp) */
+  _tin(top, coChu, trs = []) {
+    const tr = trs[0] ?? -1, T = this._laMon(tr) && this.hc.tinTrong, h = coChu && this.hc.tinChu ? this.hc.tinChu : T || this.hc, [m, s1] = top[0], n1 = this.nhom[m]; let s2 = -1;      // khớp với món bên trong hộp thì dùng bộ số riêng
+    for (let i = 1; i < top.length; i++) if ((n1 < 0 || this.nhom[top[i][0]] !== n1) && !(tr >= 0 && trs[i] === tr)) { s2 = top[i][1]; break; }      // mã khác cũng có đúng món này thì không phải đối thủ, để người chọn
     s2 = Math.max(s2, this.hc.san2 || .35);                  // lọc còn ít mã thì khoảng cách điểm không còn nói lên gì
-    return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= this.hc.nguong, s1, s2 };
+    return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= ((T && T.nguong) || this.hc.nguong), s1, s2 };
   }
   _quyet(r, d) {
-    const top = r.top, t = this._tin(top, r.coChu), m = top[0][0], h = this.hc, na = r.na || [], mon = r.mon ?? 1;
-    if (mon < .3 && !r.coChu) t.co = false;                 // khung trống: cảnh nền giống mã nào cũng bỏ qua
+    const top = r.top, tr = r.tr || [], t = this._tin(top, r.coChu, tr), m = top[0][0], h = this.hc, na = r.na || [], mon = r.mon ?? 1;
+    if (mon < .3 && !r.coChu && !(top[0][2] >= (h.vatBo || 2))) t.co = false;      // khung trống: cảnh nền giống mã nào cũng bỏ qua, trừ khi giống hẳn một mẫu
     // đang tìm trong một phạm vi mà món này giống hẳn một mã ở ngoài: không chốt, báo ra (khách trả nhầm hàng, chọn nhầm hãng)
     const ng = r.ngoai && mon >= .5 && r.ngoai[1] >= h.nguong + .05 && r.ngoai[1] > top[0][2] + .08 && !(r.coChu && t.co) ? { ...this._ra(r.ngoai[0]), diem: r.ngoai[1], ngoai: true } : null; if (ng) t.co = false;
     // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm hình thì không tự chốt mà để người chọn,
     // trừ khi đọc được đúng con số của mã này trên hộp
     const nguongSo = (h.chu && h.chu.hon) || 3, hon = i => !!r.so && r.so[0] - r.so[i] >= nguongSo, sat = (x, i) => i > 0 && (na[i] >= h.naNa || (this.nhom[m] >= 0 && this.nhom[x[0]] === this.nhom[m])) && x[2] > top[0][2] - h.cachNa && !hon(i);
     const sinhDoi = top.some(sat) || (this.nhom[m] >= 0 && !(r.so && r.so[0] >= nguongSo));
-    const ung = top.filter((x, i) => x[1] > t.s1 - h.bien || sat(x, i)).slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] }));
+    const ung = top.map((x, i) => [x, i]).filter(([x, i]) => x[1] > t.s1 - h.bien || sat(x, i)).slice(0, 8).map(([x, i]) => ({ ...this._ra(x[0], tr[i]), diem: x[1] }));
     const toi = d.sang < 38;
     if (this.giu) {
       // đang giữ một món: chỉ nhả khi món đó rời khung
@@ -400,19 +427,20 @@ export class NhanDien extends EventTarget {
     }
     this._chuoi = t.co && m === this._truoc ? this._chuoi + 1 : t.co ? 1 : 0; this._truoc = t.co ? m : -1;
     // càng chắc thì càng ít phải nhìn lại
-    if (t.co && !sinhDoi && d.dong < 34 && (h.bac || [[3, h.chac]]).some(([n, p]) => this._chuoi >= n && t.p >= p && (n > 1 || d.dong < 20))) { this._chot(m, r.coChu ? 'chu' : 'hinh', t.p, ung, d, r); return; }
+    if (t.co && !sinhDoi && d.dong < 34 && ((this._laMon(tr[0]) && h.tinTrong && h.tinTrong.bac) || h.bac || [[3, h.chac]]).some(([n, p]) => this._chuoi >= n && t.p >= p && (n > 1 || d.dong < 20))) { this._chot(m, r.coChu ? 'chu' : 'hinh', t.p, ung, d, r, tr[0]); return; }
     // hình chưa đủ chắc và máy đã đứng yên: đọc chữ trên hộp
     if (this.coChu && !this._banChu && !toi && this._yen >= 2 && this._lanChu < 3 && performance.now() - this._canhLuc > (t.co ? 250 : mon > .3 ? 500 : 1500) && performance.now() - this._chuLuc > 900 * this._lanChu) this._guiChu();
     const chung = { d, toi, ms: r.ms, s1: t.s1, v: r.v, dong: this._dong(top), doc: !!this._banChu, coChu: !!r.coChu };
     if (t.co) { this._phat({ tt: 'doan', ung, p: t.p, sinhDoi, ...chung }); return; }
     // chưa đủ giống mã nào: có món trong khung thì vẫn đưa các mã gần nhất, ghi rõ là chưa chắc
-    const gan = this._yen >= 3 && (h.vat ? mon >= .7 : false) || r.coChu || (ng && this._yen >= 2) ? [...(ng ? [ng] : []), ...top.slice(0, 6).map(x => ({ ...this._ra(x[0]), diem: x[1] }))] : [];
+    const gan = this._yen >= 3 && (h.vat ? mon >= .7 : false) || r.coChu || (ng && this._yen >= 2) ? [...(ng ? [ng] : []), ...top.slice(0, 6).map((x, i) => ({ ...this._ra(x[0], tr[i]), diem: x[1] }))] : [];
     this._phat({ tt: gan.length ? 'la' : 'trong', ung: gan, ...chung });
   }
-  _ra(i) { return { i, ma: this.sp[i].ma, sp: this.sp[i] }; }
-  _chot(i, nguon, p, ung, d, r) {
-    this.giu = { ...this._ra(i), nguon, p, luc: Date.now(), v: r && r.v, anh: r && r.v ? this.chup() : '', ung: ung || [] }; this._thayLuc = performance.now(); this._mat = 0; this._bo1 = 0;
-    this.dispatchEvent(new CustomEvent('nhan', { detail: { ma: this.sp[i].ma, sp: this.sp[i], nguon, doTin: p, luc: this.giu.luc } }));
+  _ra(i, t = -1) { return { i, ma: this.sp[i].ma, sp: this.sp[i], ...(this._laMon(t) ? { trong: this.trong[t] } : {}) }; }
+  _laMon(t) { return t >= 0 && !!this.trong[t] && !this.trong[t].hop; }
+  _chot(i, nguon, p, ung, d, r, tr) {
+    this.giu = { ...this._ra(i, tr), nguon, p, luc: Date.now(), v: r && r.v, anh: r && r.v ? this.chup() : '', ung: ung || [] }; this._thayLuc = performance.now(); this._mat = 0; this._bo1 = 0;
+    this.dispatchEvent(new CustomEvent('nhan', { detail: { ma: this.sp[i].ma, sp: this.sp[i], nguon, doTin: p, luc: this.giu.luc, trong: this.giu.trong } }));
     this._phat({ tt: 'giu', giu: this.giu, ung: ung || [], d: d || {}, ms: r && r.ms });
   }
   _phat(x) { this.dispatchEvent(new CustomEvent('trangthai', { detail: x })); }
@@ -504,9 +532,9 @@ export class NhanDien extends EventTarget {
       const c = Math.max(W, H) * z, g = this._ve('Tinh', N, N); g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
       const s = N / c; g.drawImage(bm, (N - W * s) / 2, (N - H * s) / 2, W * s, H * s);
       const im = g.getImageData(0, 0, N, N), r = await this._hoi({ viec: 'anh', rgba: im.data, k: 14 }, [im.data.buffer]);
-      for (const [m, d] of r.top) gop.set(m, Math.max(gop.get(m) || -1, d));
+      r.top.forEach(([m, d], i) => { const c = gop.get(m); if (!c || d > c[0]) gop.set(m, [d, r.tr ? r.tr[i] : -1]); });
     }
-    const top = [...gop].sort((a, b) => b[1] - a[1]), t = this._tin(top);
-    return { ung: top.slice(0, 8).map(x => ({ ...this._ra(x[0]), diem: x[1] })), p: t.p, co: t.co };
+    const top = [...gop].map(([m, [d, k]]) => [m, d, k]).sort((a, b) => b[1] - a[1]), t = this._tin(top, false, top.map(x => x[2]));
+    return { ung: top.slice(0, 8).map(x => ({ ...this._ra(x[0], x[2]), diem: x[1] })), p: t.p, co: t.co };
   }
 }
