@@ -235,7 +235,8 @@ export class NhanDien extends EventTarget {
       let p = 4 + lj; p += (4 - p % 4) % 4; const cua = new Uint16Array(b.slice(p, p + 2 * T.n)); p += 2 * T.n; p += (4 - p % 4) % 4; const mau = new Int8Array(b.slice(p, p + T.n * this.J.chieu));
       this.trong = T.mon.map((x, k) => ({ k, ma: x[0], ten: T.ten[x[1]], goi: x[2], viTri: x[3], hop: x[2] < 0, tc: !!x[4] }));
       const dau = new Uint32Array(this.trong.length + 1), ds = []; this.trong.forEach((x, k) => { ds.push(...x.ma); dau[k + 1] = ds.length; });
-      this._trongGoi = { viec: 'mauTrong', mau, cua, dau, ma: Uint16Array.from(ds) }; await this._hoi(this._trongGoi); this._chu = null; this.dispatchEvent(new CustomEvent('cotrong', { detail: this.trong.length }));
+      this._trongGoi = { viec: 'mauTrong', mau, cua, dau, ma: Uint16Array.from(ds) }; for (const x of this.trong) if (!x.hop) for (const i of x.ma) this.sp[i].coTrong = true;
+      await this._hoi(this._trongGoi); this._chu = null; this.dispatchEvent(new CustomEvent('cotrong', { detail: this.trong.length }));
     } catch (e) { this.loiTrong = e.message; }
   }
   /** Các món bên trong của một mã, mỗi tên một hình */

@@ -79,6 +79,7 @@ $('bPhong').onclick = () => { const t = dong && dong.getVideoTracks()[0]; if (!t
 nd.addEventListener('trangthai', () => { loiLien = 0; });
 nd.addEventListener('loi', () => { if (++loiLien === 6) bao('Bộ nhận hình đang lỗi, đóng app rồi mở lại'); });
 nd.addEventListener('doimay', () => { tocDo = 0; });
+nd.addEventListener('cotrong', () => { if (sanSang && !$('q').value) veTra(); });
 nd.addEventListener('banmoi', () => bao('Đã tải dữ liệu mới, đóng app mở lại là dùng'));
 nd.addEventListener('hongvach', () => bao('Không đọc được mã vạch, vẫn nhận được bằng hình. Đóng app rồi mở lại để thử lại'));
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); caiApp = e; });
@@ -111,6 +112,7 @@ function khungVideo() {
 /** trong: món bên trong hộp mà máy vừa thấy (một nhân vật, một con quay) thì hiện đúng hình món đó thay cho hình cả hộp */
 function oAnh(sp, thuoc = {}, trong = null) {
   const o = E(thuoc.onclick ? 'button' : 'span', { class: 'anh', type: thuoc.onclick ? 'button' : null, ...thuoc });
+  if (!trong && !sp.coAnh && sp.coTrong) trong = nd.monTrong(sp)[0];                 // mã chưa có ảnh riêng thì mượn hình một món bên trong
   if (!sp.coAnh && !trong) { o.textContent = 'Chưa có ảnh'; return o; }
   (trong ? nd.anhTrong(trong).catch(e => { trong = null; if (!sp.coAnh) throw e; return nd.anh(sp); }) : nd.anh(sp)).then(u => { o.replaceChildren(E('img', { src: u, alt: '', decoding: 'async' }), trong ? E('i', {}, 'bên trong') : ''); }).catch(() => { o.textContent = 'Chưa tải được ảnh'; });
   return o;
@@ -329,7 +331,7 @@ function moChiTiet(sp) {
   const d = [['Mã', sp.ma], ['Barcode tem', sp.vach], ['Mã vạch gốc', hoc], ['Model hãng', sp.model], ['Brand', sp.brand], ['IP', sp.ip], ['Danh mục', sp.dm], ['Tình trạng', sp.moi ? 'Chưa chốt (TBC)' : '']].filter(x => x[1]);
   moHop(sp.ma, oAnhTo(sp), E('p', { style: 'font-weight:600' }, sp.ten || 'Chưa có tên'), E('dl', {}, d.flatMap(([a, b]) => [E('dt', {}, a), E('dd', {}, b)])),
     oTrong(sp),
-    E('button', { class: 'nut chinh', type: 'button', onclick: () => batDay(sp) }, sp.coAnh ? 'Dạy máy nhận món này rõ hơn' : 'Chưa có ảnh mẫu, dạy máy bằng camera'),
+    E('button', { class: 'nut chinh', type: 'button', onclick: () => batDay(sp) }, sp.coAnh || sp.coTrong ? 'Dạy máy nhận món này rõ hơn' : 'Chưa có ảnh mẫu, dạy máy bằng camera'),
     (n > 0 || hoc) && E('button', { class: 'nut nhe', type: 'button', onclick: async () => { await nd.quen(sp.ma); bao('Đã xóa phần đã dạy của ' + sp.ma); dongHop(); } }, 'Xóa phần đã dạy của mã này'));
 }
 /** Các món bên trong của một mã: nhân vật của hộp mù, từng con quay… (máy nhận được khi cầm rời) */
@@ -373,13 +375,13 @@ async function taiVe(chu, ten, loai) {
 let traHen;
 /** Mã chưa có ảnh mẫu và chưa ai dạy trên máy này: máy chỉ nhận được bằng mã vạch */
 function nutThieu() {
-  const day = new Set(nd.daDay.map(x => x.ma)), ds = nd.sp.filter(s => !s.coAnh && !day.has(s.ma)).sort((a, b) => a.moi - b.moi || !a.ten - !b.ten || a.i - b.i);
+  const day = new Set(nd.daDay.map(x => x.ma)), ds = nd.sp.filter(s => !s.coAnh && !s.coTrong && !day.has(s.ma)).sort((a, b) => a.moi - b.moi || !a.ten - !b.ten || a.i - b.i);
   return ds.length ? [E('button', { class: 'nut', type: 'button', onclick: () => $('traDs').replaceChildren(E('p', { class: 'phu' }, 'Các mã này chưa có ảnh nên chỉ nhận được bằng mã vạch. Có hàng trong tay thì bấm vào mã rồi dạy máy bằng camera.'), ...ds.map(sp => the(sp, moChiTiet))) }, `Xem ${ds.length} mã chưa có ảnh`)] : [];
 }
 $('q').addEventListener('input', () => { clearTimeout(traHen); traHen = setTimeout(veTra, 120); });
 function veTra() {
   const q = $('q').value.trim();
-  if (!q) { $('traDs').replaceChildren(E('p', { class: 'phu' }, `${nd.sp.length.toLocaleString('vi-VN')} mã theo product list ngày ${nd.pb.ngay.split('-').reverse().join('/')}, trong đó ${nd.sp.filter(s => s.coAnh).length.toLocaleString('vi-VN')} mã có ảnh để nhận bằng hình.`), ...nutThieu()); return; }
+  if (!q) { $('traDs').replaceChildren(E('p', { class: 'phu' }, `${nd.sp.length.toLocaleString('vi-VN')} mã theo product list ngày ${nd.pb.ngay.split('-').reverse().join('/')}, trong đó ${nd.sp.filter(s => s.coAnh || s.coTrong).length.toLocaleString('vi-VN')} mã có ảnh để nhận bằng hình.`), ...nutThieu()); return; }
   const ds = nd.tim(q, 60); $('traDs').replaceChildren(...(ds.length ? ds.map(sp => the(sp, moChiTiet)) : [E('p', { class: 'phu' }, 'Không thấy mã nào khớp. Thử gõ ít chữ hơn, không cần dấu.')]));
 }
 
