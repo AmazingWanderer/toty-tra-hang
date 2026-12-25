@@ -77,7 +77,9 @@ let thuc = null, caiApp = null, loiLien = 0, phong = null;
 /** Phóng 2 lần: mã nhỏ thì đưa máy ra xa hơn một chút cho dễ nét */
 $('bPhong').onclick = () => { const t = dong && dong.getVideoTracks()[0]; if (!t || !phong) return; phong.co = phong.co > 1 ? 1 : 2; t.applyConstraints({ advanced: [{ zoom: phong.co }] }).then(() => { $('bPhong').textContent = phong.co + '×'; $('bPhong').setAttribute('aria-pressed', String(phong.co > 1)); }).catch(() => { $('bPhong').hidden = true; }); };
 nd.addEventListener('trangthai', () => { loiLien = 0; });
-nd.addEventListener('loi', () => { if (++loiLien === 6) bao('Bộ nhận hình đang lỗi, đóng app rồi mở lại'); });
+nd.addEventListener('loi', () => { if (++loiLien % 6 === 0) bao('Bộ nhận hình đang lỗi, đóng app rồi mở lại'); });
+nd.addEventListener('chettho', () => bao('Bộ nhận hình đã dừng, đóng app rồi mở lại'));
+nd.addEventListener('thieutrong', () => bao('Chưa tải đủ hình món rời, app đang tự tải lại'));
 nd.addEventListener('doimay', () => { tocDo = 0; });
 nd.addEventListener('cotrong', () => { if (sanSang && !$('q').value) veTra(); });
 nd.addEventListener('banmoi', () => bao('Đã tải dữ liệu mới, đóng app mở lại là dùng'));
@@ -136,7 +138,7 @@ function veTrong() {
 const tenDong = dg => dg && (dg.ip || dg.brand) || '';
 /** Chưa chốt được một mã: đưa các mã gần nhất, kèm tên hãng/IP nếu đã thấy */
 function veDoan(x) {
-  const la = x.tt === 'la', ng = x.ung[0] && x.ung[0].ngoai, dg = !ng && tenDong(x.dong) ? x.dong : null, khoa = [la, tenDong(dg), dg && dg.nguon, ...x.ung.slice(0, 6).map((u, i) => u.ma + (!i && u.trong ? u.trong.k : ''))].join();
+  const la = x.tt === 'la', lau = x.lau > 8000, ng = x.ung[0] && x.ung[0].ngoai, dg = !ng && tenDong(x.dong) ? x.dong : null, khoa = [la, lau, tenDong(dg), dg && dg.nguon, ...x.ung.slice(0, 6).map((u, i) => u.ma + (!i && u.trong ? u.trong.k : ''))].join();
   if (hien.kieu === 'doan' && (hien.khoa === khoa || Date.now() - hien.luc < 700)) { hien.v = x.v; return; }
   hien = { kieu: 'doan', khoa, luc: Date.now(), ung: x.ung, v: x.v, anh: nd.chup(), dong: dg };
   const n = dg ? nd.soMaDong(dg) : 0, roi = x.ung[0] && x.ung[0].trong, chung = !!roi && x.ung.some((u, i) => i && u.trong && u.trong.k === roi.k), tua = ng ? 'Có vẻ ngoài phạm vi đang chọn' : x.ung[0].chua ? (la ? 'Chưa chắc, gần giống một mẫu chưa có mã' : 'Giống một mẫu TOTY chưa có mã') : x.sinhDoi ? (chung ? 'Nhiều mã có món này' : roi ? 'Nhiều mã giống nhau' : 'Nhiều mã giống nhau, xem số trên hộp') : dg ? (dg.nguon === 'chu' ? 'Trên hộp có tên ' : 'Giống dòng ') + tenDong(dg) : la ? 'Chưa chắc, gần giống nhất' : 'Có thể là một trong các mã này';
@@ -148,7 +150,8 @@ function veDoan(x) {
   }
   $('phieu').replaceChildren(E('div', { class: 'doan' },
     E('p', {}, E('span', {}, tua), E('button', { class: 'lien', type: 'button', onclick: moChon }, n > 6 && !x.sinhDoi && (la || dg.nguon === 'chu') ? `Xem cả ${n} mã` : 'Mã khác')),
-    E('div', { class: 'day' }, x.ung.slice(0, 6).map(u => the(u.sp, sp => chonDung(sp, 'chon'), x.sinhDoi && !roi, '', u.trong, chung)))));
+    E('div', { class: 'day' }, x.ung.slice(0, 6).map(u => the(u.sp, sp => chonDung(sp, 'chon'), x.sinhDoi && !roi, '', u.trong, chung))),
+    lau && !x.sinhDoi && E('div', { class: 'phu' }, 'Không có? Bấm Mã khác, gõ mã để máy học.')));
 }
 /* ---------- ba kiểu soi: 'mon' nguyên món, 'manh' vài mảnh, 'ma' chỉ đọc QR và barcode ---------- */
 let soiManh = false, quetMa = false;
@@ -237,7 +240,7 @@ function tiep() { if (soiManh) return datKieu('manh'); nd.boQua(); hien = { kieu
 let nhacTruoc = '', nhacLuc = 0;
 function nhac(s) { if (s === nhacTruoc || (Date.now() - nhacLuc < 600 && s)) return; nhacTruoc = s; nhacLuc = Date.now(); $('nhac').textContent = s; }
 nd.addEventListener('trangthai', e => {
-  const x = e.detail; $('khungNgam').dataset.tt = x.tt;
+  const x = e.detail; $('khungNgam').dataset.tt = x.tt; if (x.mon < .3) cuoiGiu.roi = true;
   if (x.ms) tocDo = tocDo ? tocDo * .9 + x.ms * .1 : x.ms;
   if (caiDat.den && x.toi && denTuDong >= 0 && !$('bDen').hidden && $('bDen').getAttribute('aria-pressed') !== 'true') { if (++denTuDong > 6) { datDen(true); denTuDong = 0; } }
   if (dayMa) { nhac(x.d && x.d.dong > 34 ? 'Giữ yên máy' : ''); return; }
@@ -246,12 +249,12 @@ nd.addEventListener('trangthai', e => {
   if (x.tt === 'manh') { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : x.doc ? 'Đang đọc chữ trên mảnh' : x.trung ? 'Đổi mảnh khác hoặc xoay mặt khác' : x.d.dong > 26 ? 'Giữ yên' : 'Đưa một mảnh vào khung'); if (x.manh.length) veManh(x); else veTrong(); return; }
   if (x.tt === 'giu') { nhac(''); veGiu(x.giu); cuoiGiu = { ma: x.giu.ma, luc: Date.now() }; }
   else if (x.tt === 'doan' || x.tt === 'la') { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : x.d.dong > 34 ? 'Giữ yên' : x.doc ? 'Đang đọc chữ trên hộp' : x.tt === 'la' ? 'Chưa nhận ra, thử xoay mặt khác' : 'Đang nhận'); veDoan(x); lanCuoi = Date.now(); }
-  else { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : 'Đưa món hàng vào khung'); if (hien.kieu !== 'doan' || Date.now() - lanCuoi > 900) veTrong(); }
+  else { nhac(x.toi ? 'Tối quá, bật đèn hoặc ra chỗ sáng' : x.mon >= .4 ? 'Giữ yên một chút' : 'Đưa món hàng vào khung'); if (hien.kieu !== 'doan' || Date.now() - lanCuoi > 900) veTrong(); }
 });
 let cuoiGiu = { ma: '', luc: 0 }, lanCuoi = 0, tocDo = 0, giuTay = false, dongCuoi = null;
 nd.addEventListener('nhan', e => {
   const n = e.detail; if (dayMa || giuTay || quetMa) return;      // đang quét mã thì sự kiện 'ma' lo phần ghi sổ
-  if (n.ma === cuoiGiu.ma && Date.now() - cuoiGiu.luc < 2500) return;          // món cũ vừa lệch khung rồi quay lại, không ghi hai lần
+  if (n.ma === cuoiGiu.ma && !cuoiGiu.roi && Date.now() - cuoiGiu.luc < 2500) return;          // món cũ vừa lệch khung rồi quay lại, không ghi hai lần; khung đã trống hẳn thì là món khác cùng mã
   dongCuoi = ghiSo(n.ma, n.nguon); keu(n.nguon === 'vach'); if (caiDat.rung && navigator.vibrate) navigator.vibrate(n.nguon === 'vach' ? 40 : [30, 50, 30]);
 });
 nd.addEventListener('vachla', e => bao('Mã vạch ' + e.detail + ' không có trong danh mục, đang nhận bằng hình'));
