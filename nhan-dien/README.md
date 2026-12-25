@@ -18,6 +18,7 @@ Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một d
 1. **Mã vạch** trên tem TOTY hoặc mã vạch gốc đã học: chắc chắn, dùng trước.
 2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn.
    - **Món bên trong hộp**: ngoài vector của cả ảnh, app còn có vector của từng món tách riêng (từng nhân vật hộp mù, từng con quay, tay phóng). Cầm rời một món thì app ra mã của hộp chứa nó, kèm hình và tên món. Món có trong nhiều mã thì app liệt kê hết để người bấm chọn, không tự chốt.
+   - **Mẫu cùng dòng mà TOTY chưa có mã**: kho riêng `ngoai-*.bin` giữ hình các dòng hàng cùng hãng hoặc cùng nhân vật với hàng đang bán nhưng chưa có trong product list. Soi trúng thì app báo "Chưa có mã TOTY", nói là dòng gì và gần với mã nào; không bao giờ tự chốt, không ghi vào Đã nhận, không xét khi đang chọn phạm vi hoặc soi Vài mảnh. Khi TOTY nhập về và có mã thì nối bằng `noiNgoai` trong công cụ cập nhật, không phải tìm lại ảnh.
 3. **Chữ trên hộp**: hình chưa đủ chắc thì đọc chữ trên vỏ hộp (tên hãng, IP, tên dòng, số model) rồi cộng vào điểm. Hộp mới chưa có ảnh mẫu vẫn ra được đúng dòng hàng và danh sách mã của dòng đó.
 4. **Dạy máy**: mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc nhìn đó (và mã vạch lạ vừa thấy trên hộp). Góc đã dạy giữ trên máy kèm một ảnh nhỏ 224×224, nên đổi mô hình vẫn dùng tiếp được; chỉ ra khỏi máy khi người dùng bấm Xuất.
 
@@ -29,7 +30,7 @@ Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một d
 | `loi/nhan-dien.js` | Lõi nhận diện, dùng lại được cho app khác |
 | `loi/tho-hinh.js`, `loi/tho-ma-vach.js` | Hai tiến trình chạy nền: hình (kèm đọc chữ), và QR + mã vạch |
 | `loi/doc-chu.js`, `loi/tra-chu.js` | Dò và đọc chữ trên hộp; khớp chữ với tên hàng, hãng, IP |
-| `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list; `goc-*.bin` là vector từng góc của ảnh mẫu, chỉ tải khi dùng Vài mảnh; `trong-*.bin` là vector và tên các món bên trong hộp, `trong-anh-*.bin` là hình nhỏ của chúng |
+| `du-lieu/` | Dữ liệu đã mã hoá, `phien-ban.json` ghi ngày product list; `goc-*.bin` là vector từng góc của ảnh mẫu, chỉ tải khi dùng Vài mảnh; `trong-*.bin` là vector và tên các món bên trong hộp, `trong-anh-*.bin` là hình nhỏ của chúng; `ngoai-*.bin` và `ngoai-anh-*.bin` là các mẫu chưa có mã |
 | `ort/`, `zxing/`, `font/`, `loi/ma-qr.mjs` | Thư viện ngoài: ONNX Runtime Web (MIT), zxing-wasm (MIT), Be Vietnam Pro (OFL), qrcode-generator (MIT) |
 | `du-lieu/chu-do-*.onnx`, `du-lieu/chu-doc-*.onnx` | Mô hình đọc chữ PP-OCR (Apache-2.0), đã rút gọn bảng ký tự và nén 8 bit |
 | `sw.js` | Giữ app trên máy, bật chạy nhiều luồng |

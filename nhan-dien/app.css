@@ -112,6 +112,7 @@ input[type=search],.congHop input,.hop input[type=text]{width:100%;min-height:48
 .the:first-child{border-color:var(--cam)}
 .the .anh{display:grid;width:100%;height:clamp(76px,12.5dvh,108px);box-shadow:none;pointer-events:none}
 .the b{font-size:18px;line-height:1.15;font-weight:800}
+.tem.chua .ma{font-size:20px;line-height:1.2}.tem.chua .cach{white-space:normal}.the.chua{border-style:dashed}.the.chua b{font-size:15px;line-height:1.4;color:var(--mo)}
 .the span{font-size:13px;line-height:1.3;color:var(--mo);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .trongRong{display:grid;gap:10px;align-content:center;height:100%}
 .trongRong h2{font-size:20px}
