@@ -1,5 +1,5 @@
 /* Giữ vỏ app trên máy để mở được khi mất mạng, và gắn 2 tiêu đề COOP/COEP để trình duyệt cho chạy nhiều luồng. */
-const BAN = '2026-12-25.7', KHO = 'toty-nd-vo-' + BAN, THU = 'toty-nd-lib-1';      // THU: thư viện nặng, đổi số khi thay bản thư viện
+const BAN = '2026-12-26.1', KHO = 'toty-nd-vo-' + BAN, THU = 'toty-nd-lib-1';      // THU: thư viện nặng, đổi số khi thay bản thư viện
 const TEP = ['./', 'app.css', 'app.js', 'loi/nhan-dien.js', 'loi/tho-hinh.js', 'loi/tho-ma-vach.js', 'loi/doc-chu.js', 'loi/tra-chu.js', 'loi/ma-qr.mjs', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 // Tải kèm ?v=<bản> để máy chủ trung gian không đưa tệp của bản trước (GitHub giữ bản nhớ 10 phút)
 self.addEventListener('install', e => e.waitUntil(caches.open(KHO).then(k => Promise.all(TEP.map(async t => { const r = await fetch(t + '?v=' + BAN, { cache: 'reload' }); if (!r.ok) throw new Error(t + ' ' + r.status); await k.put(new URL(t, self.registration.scope).href, r); }))).then(() => self.skipWaiting())));
