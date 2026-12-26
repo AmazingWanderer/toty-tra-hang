@@ -15,7 +15,7 @@ Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một d
 
 ## Cách nhận
 
-1. **Mã vạch** trên tem TOTY hoặc mã vạch gốc đã học: chắc chắn, dùng trước.
+1. **Mã vạch** trên tem TOTY, mã vạch gốc của hãng có sẵn trong dữ liệu (từ bản 2026-12-26.3), hoặc mã vạch gốc máy đã học: chắc chắn, dùng trước.
 2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn.
    - **Món bên trong hộp**: ngoài vector của cả ảnh, app còn có vector của từng món tách riêng (từng nhân vật hộp mù, từng con quay, tay phóng). Cầm rời một món thì app ra mã của hộp chứa nó, kèm hình và tên món. Món có trong nhiều mã thì app liệt kê hết để người bấm chọn, không tự chốt.
    - **Mẫu cùng dòng mà TOTY chưa có mã**: kho riêng `ngoai-*.bin` giữ hình các dòng hàng cùng hãng hoặc cùng nhân vật với hàng đang bán nhưng chưa có trong product list. Soi trúng thì app báo "Chưa có mã TOTY", nói là dòng gì và gần với mã nào; không bao giờ tự chốt, không ghi vào Đã nhận, không xét khi đang chọn phạm vi hoặc soi Vài mảnh. Khi TOTY nhập về và có mã thì nối bằng `noiNgoai` trong công cụ cập nhật, không phải tìm lại ảnh.
