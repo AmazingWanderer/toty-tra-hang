@@ -39,15 +39,23 @@ async function layTep(ten, bao) {
   if (k) await k.put(url, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
   return b.buffer;
 }
-/** Lần sau mở thì dùng ngay bản đã có trên máy, việc hỏi máy chủ xem có bản mới chạy ngầm (kho hàng mạng yếu vẫn mở nhanh). */
-async function docPhienBan(khiMoi) {
+/** Hỏi máy chủ đang có bản dữ liệu nào. nho() ghi nhận bản đó trên máy, chỉ gọi khi các tệp của nó đã nằm trọn trên máy. */
+async function hoiBan() {
+  const url = new URL('phien-ban.json', DL).href, k = await kho(), r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined });
+  if (!r.ok) throw new Error('Máy chủ trả lời ' + r.status);
+  const t = await r.text(); return { j: JSON.parse(t), nho: async () => { if (k) await k.put(url, new Response(t)).catch(() => {}); } };
+}
+/** Máy đã có dữ liệu thì mở ngay bằng bản đó (kho hàng mạng yếu vẫn dùng được), việc hỏi bản mới do kiemBanMoi() lo. */
+async function docPhienBan() {
   const url = new URL('phien-ban.json', DL).href, k = await kho(), c = k && await k.match(url).catch(() => null), cu = c ? await c.json().catch(() => null) : null;
-  const hoi = async () => {
-    const r = await fetch(url + '?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined }); if (!r.ok) throw 0;
-    const t = await r.text(); return { t, j: JSON.parse(t), nho: () => k ? k.put(url, new Response(t)).catch(() => {}) : null };
-  };
-  if (cu) { hoi().then(m => { if (m.j.ban !== cu.ban) khiMoi(m); }).catch(() => {}); return cu; }
-  try { const m = await hoi(); await m.nho(); return m.j; } catch (e) { throw new Error('Lần đầu mở app cần có mạng để tải dữ liệu.'); }
+  if (cu) return { j: cu };
+  try { return await hoiBan(); } catch (e) { throw new Error('Lần đầu mở app cần có mạng để tải dữ liệu.'); }
+}
+/** Các tệp này đã nằm trọn trên máy chưa (đủ số byte). Máy hết chỗ trống thì trình duyệt bỏ tệp mà không báo lỗi. */
+async function duTep(ds) {
+  const k = await kho(); if (!k) return false;
+  for (const x of ds) { const u = new URL(x.f, DL).href, r = await k.match(u).catch(() => null); if (!r) return false; if (x.b && (await r.blob()).size !== x.b) { await k.delete(u); return false; } }
+  return true;
 }
 /** Khoá giải mã tính rất lâu trên máy yếu nên tính một lần rồi cất trong máy (dạng không xuất ra được) */
 async function layKhoa(ma, kdf) {
@@ -93,7 +101,7 @@ export class NhanDien extends EventTarget {
   /** Tải + mở dữ liệu, dựng mô hình. tien({ phanTram, buoc }) để vẽ thanh tiến độ. Mã sai thì ném lỗi có .saiMa = true */
   async mo(ma, tien = () => {}) {
     if (!('DecompressionStream' in self) || !crypto.subtle) throw new Error('Trình duyệt quá cũ. Cần iOS 16.4 trở lên hoặc Chrome mới, cập nhật máy rồi mở lại.');
-    const pb = this.pb = await docPhienBan(m => this._taiBanMoi(m));
+    const doc = await docPhienBan(), pb = this.pb = doc.j; this.vuaTai = !!doc.nho; if (!doc.nho) this.kiemBanMoi();      // máy có sẵn dữ liệu: mở ngay, đồng thời hỏi máy chủ
     if (pb.dinhDang > 1) throw new Error('App có bản mới. Đóng hẳn app rồi mở lại để cập nhật.');
     const khoa = await layKhoa(ma, pb.kdf);
     try { await giaiMa(khoa, b64(pb.kdf.thu).buffer); } catch (e) { const l = new Error('Mã truy cập không đúng'); l.saiMa = true; throw l; }
@@ -120,6 +128,7 @@ export class NhanDien extends EventTarget {
     this.daDay = het.filter(x => x.ban === pb.moHinh.f);
     this.vachHoc = new Map(((await so('readonly', s => s.getAll(), 'vach').catch(() => [])) || []).map(x => [x.v, x.ma]));
     await this._napDay();
+    if (doc.nho && await duTep([pb.mucLuc, pb.moHinh])) await doc.nho();
     tien({ phanTram: 100, buoc: 'xong' }); this._don(); this._chuyenDay(het.filter(x => x.ban !== pb.moHinh.f)).catch(() => {});
     this._nen = (async () => { await this._taiTrong(); await this._moChu().catch(e => { this.loiChu = e.message; }); await this._thuGpu(mh).catch(() => {}); })();
     return this;
@@ -129,12 +138,22 @@ export class NhanDien extends EventTarget {
     for (const q of await k.keys()) if (!giu.has(q.url.split('/').pop())) await k.delete(q);
   }
   _vach(v, i) { this.vach.set(v, i); if (/^0\d{12}$/.test(v)) this.vach.set(v.slice(1), i); if (/^\d{12}$/.test(v)) this.vach.set('0' + v, i); }
-  /** Có bản dữ liệu mới trên máy chủ: tải ngầm cho đủ rồi mới ghi nhận, lần mở sau dùng ngay */
+  /** Hỏi máy chủ có bản dữ liệu khác không, có thì tải ngầm cho đủ. Sự kiện: 'taiban' { ban, phanTram } trong lúc tải, 'banmoi' khi bản mới đã nằm trọn trên máy,
+   *  'hoiban' { tt } lúc xong: 'moi' đang là bản mới nhất, 'cho' đã tải xong bản mới, 'khongmang' không hỏi được, 'hong' tải dở hoặc máy hết chỗ */
+  async kiemBanMoi() {
+    if (this.dangTaiBan || !this.pb) return; this.dangTaiBan = true; let tt = 'khongmang';
+    try { const m = await hoiBan(); if (m.j.ban === this.pb.ban) tt = 'moi'; else if (m.j.ban === this.banCho) tt = 'cho'; else { tt = 'hong'; if (await this._taiBanMoi(m)) tt = 'cho'; } }
+    catch (e) {} finally { this.dangTaiBan = false; this.dispatchEvent(new CustomEvent('hoiban', { detail: { tt } })); }
+  }
+  /** Tải đủ tệp của bản mới, soát lại rồi mới ghi nhận. Trả về true khi lần mở sau dùng được bản đó. */
   async _taiBanMoi(m) {
-    if (m.j.dinhDang > 1) return;
-    this._giuThem = [m.j.mucLuc.f, m.j.moHinh.f, ...(m.j.trong ? [m.j.trong.f] : []), ...(m.j.ngoai ? [m.j.ngoai.f] : []), ...(m.j.chu ? [m.j.chu.do.f, m.j.chu.doc.f] : [])];      // ghi trước khi tải để _don() không xoá tệp vừa tải xong
-    try { await Promise.all([m.j.mucLuc, m.j.moHinh, ...(m.j.trong ? [m.j.trong] : []), ...(m.j.ngoai ? [m.j.ngoai] : []), ...(m.j.chu ? [m.j.chu.do, m.j.chu.doc] : [])].map(x => layTep(x.f))); } catch (e) { return; }
-    await m.nho(); this.dispatchEvent(new CustomEvent('banmoi', { detail: m.j }));
+    const j = m.j; if (j.dinhDang > 1) return false;
+    const ds = [j.mucLuc, j.moHinh, j.trong, j.ngoai, j.chu && j.chu.do, j.chu && j.chu.doc].filter(Boolean), tong = ds.reduce((a, x) => a + (x.b || 0), 0) || 1, da = new Map(); let truoc = -1;
+    this._giuThem = ds.map(x => x.f);      // ghi trước khi tải để _don() không xoá tệp vừa tải xong
+    const bao = (x, n) => { da.set(x.f, n); const p = Math.min(99, Math.round(100 * [...da.values()].reduce((a, b) => a + b, 0) / tong)); if (p !== truoc) { truoc = p; this.dispatchEvent(new CustomEvent('taiban', { detail: { ban: j.ban, phanTram: p } })); } };
+    await Promise.all(ds.map(async x => { if (await duTep([x])) bao(x, x.b || 0); else await layTep(x.f, n => bao(x, n)); }));
+    if (!await duTep(ds)) return false;
+    await m.nho(); this.banCho = j.ban; this.dispatchEvent(new CustomEvent('banmoi', { detail: j })); return true;
   }
   /** Thợ nhận hình: thử nhiều luồng trước, không được thì một luồng */
   async _moTho(mh) {
@@ -398,18 +417,18 @@ export class NhanDien extends EventTarget {
     const B = 16, o = N / B, xam = new Float32Array(B * B); let tong = 0;      // ảnh xám 16×16, mỗi ô lấy trung bình
     for (let y = 0; y < N; y += 2) { const h = (y / o | 0) * B; for (let x = 0; x < N; x += 2) { const j = 4 * (y * N + x); xam[h + (x / o | 0)] += .3 * px[j] + .59 * px[j + 1] + .11 * px[j + 2]; } }
     const m = (o / 2) * (o / 2); for (let i = 0; i < xam.length; i++) { xam[i] /= m; tong += xam[i]; }
-    const o2 = this._can ? '_xamCan' : '_xamDay', cu = this[o2]; let lech = 0; if (cu) for (let i = 0; i < xam.length; i++) lech += Math.abs(xam[i] - cu[i]);
+    const o2 = '_xam' + this._kz, cu = this[o2]; let lech = 0; if (cu) for (let i = 0; i < xam.length; i++) lech += Math.abs(xam[i] - cu[i]);
     this[o2] = xam; return { sang: tong / (B * B), dong: cu ? lech / (B * B) : 99 };
   }
   async _guiHinh() {
     const k = this.khung(); if (!k || k.w < 20 || this._dungLai) return;
     this._banHinh = true;
     try {
-      // xen kẽ khung đầy và khung cận để nhận được cả khi đưa hàng xa hoặc gần
-      const g = this._ve('Hinh', N, N); this._can = !this._can; const z = this._can ? .78 : 1, w = k.w * z, h = k.h * z;
+      // lần lượt khung đầy, khung cận, khung sát để nhận được cả khi đưa hàng xa hoặc gần; soi mảnh thì chỉ hai khung đầu
+      const g = this._ve('Hinh', N, N); this._kz = ((this._kz ?? -1) + 1) % (this.manh ? 2 : 3); const z = [1, .78, .55][this._kz], w = k.w * z, h = k.h * z;
       g.drawImage(this.video, k.x + (k.w - w) / 2, k.y + (k.h - h) / 2, w, h, 0, 0, N, N);
       const im = g.getImageData(0, 0, N, N), d = this._do(im.data), moi = this._moi; this._moi = false;
-      const r = await this._hoi({ viec: 'soi', rgba: im.data, moi, k: 14 }, [im.data.buffer]); this._loiLien = 0;
+      const r = await this._hoi({ viec: 'soi', rgba: im.data, moi, k: 14, z: this._kz }, [im.data.buffer]); this._loiLien = 0;
       if (this.may !== 'gpu') this._msCpu = this._msCpu ? this._msCpu * .8 + r.ms * .2 : r.ms;
       if (r.giong < ((this.hc.nc && this.hc.nc.canh) || .62) && !moi) { this._canhMoi(); this._chuoi = 0; } else if (d.dong < 26) this._yen++;
       if (this._chay && !this.quetMa) { if (this.manh && !this.giu) await this._quyetManh(r, d); else this._quyet(r, d); }
@@ -454,15 +473,15 @@ export class NhanDien extends EventTarget {
     return { p: 1 / (1 + Math.exp(-(h.a * s1 + h.b * (s1 - s2) + h.c))), co: s1 >= ((T && T.nguong) || this.hc.nguong), s1, s2 };
   }
   _quyet(r, d) {
-    const top = r.top, tr = r.tr || [], t = this._tin(top, r.coChu, tr), m = top[0][0], h = this.hc, na = r.na || [], mon = r.mon ?? 1;
-    if (mon < .3 && !r.coChu && !(top[0][2] >= (h.vatBo || 2))) t.co = false;      // khung trống: cảnh nền giống mã nào cũng bỏ qua, trừ khi giống hẳn một mẫu
+    const top = r.top, tr = r.tr || [], m = top[0][0], g = r.rieng && r.rieng.top.length && r.rieng.top[0][0] === m ? r.rieng : r, t = this._tin(g.top, r.coChu, g.tr || []), h = this.hc, na = r.na || [], mon = r.mon ?? 1;
+    if (mon < .3 && !r.coChu && !(top[0][2] >= (h.vatBo || 2)) && !((r.monZ ?? 0) >= .5 && t.p >= .35)) t.co = false;      // khung trống: cảnh nền giống mã nào cũng bỏ qua, trừ khi giống hẳn một mẫu, hoặc một khung cắt thấy rõ có món và mã đứng đầu bỏ xa mã sau
     // đang tìm trong một phạm vi mà món này giống hẳn một mã ở ngoài: không chốt, báo ra (khách trả nhầm hàng, chọn nhầm hãng)
     const ng = r.ngoai && mon >= .5 && r.ngoai[1] >= h.nguong + .05 && r.ngoai[1] > top[0][2] + .08 && !(r.coChu && t.co) ? { ...this._ra(r.ngoai[0]), diem: r.ngoai[1], ngoai: true } : null; if (ng) t.co = false;
     // mã đứng đầu có mã khác na ná (cùng dòng, chỉ khác số trên hộp) bám sát điểm hình thì không tự chốt mà để người chọn,
     // trừ khi đọc được đúng con số của mã này trên hộp
-    const nguongSo = (h.chu && h.chu.hon) || 3, hon = i => !!r.so && r.so[0] - r.so[i] >= nguongSo, sat = (x, i) => i > 0 && (na[i] >= h.naNa || (this._nhom(m) >= 0 && this._nhom(x[0]) === this._nhom(m))) && x[2] > top[0][2] - h.cachNa && !hon(i);
+    const nguongSo = (h.chu && h.chu.hon) || 3, hon = i => !!r.so && r.so[0] - r.so[i] >= nguongSo, satTrong = (b, naB) => (x, i) => i > 0 && (naB[i] >= h.naNa || (this._nhom(m) >= 0 && this._nhom(x[0]) === this._nhom(m))) && x[2] > b[0][2] - h.cachNa && !hon(i), sat = satTrong(top, na);
     const chua = m >= this.sp.length;      // giống một mẫu mà TOTY chưa có mã: chỉ báo, không bao giờ tự chốt
-    const sinhDoi = top.some(sat) || (this._nhom(m) >= 0 && !(r.so && r.so[0] >= nguongSo));
+    const sinhDoi = g.top.some(satTrong(g.top, g.na || [])) || (this._nhom(m) >= 0 && !(r.so && r.so[0] >= nguongSo));
     const ung = top.map((x, i) => [x, i]).filter(([x, i]) => x[1] > t.s1 - h.bien || sat(x, i)).slice(0, 8).map(([x, i]) => ({ ...this._ra(x[0], tr[i]), diem: x[1] }));
     const toi = d.sang < 38, nay = performance.now();
     // có món trong khung bao lâu rồi mà chưa chốt: tay rung hay xoay liên tục cũng vẫn đếm, để app không im lặng
@@ -482,7 +501,7 @@ export class NhanDien extends EventTarget {
     if (t.co && !sinhDoi && !chua && d.dong < 34 && ((this._laMon(tr[0]) && h.tinTrong && h.tinTrong.bac) || h.bac || [[3, h.chac]]).some(([n, p]) => this._chuoi >= n && t.p >= p && (n > 1 || d.dong < 20))) { this._chot(m, r.coChu ? 'chu' : 'hinh', t.p, ung, d, r, tr[0]); return; }
     // hình chưa đủ chắc và máy đã đứng yên: đọc chữ trên hộp
     if (this.coChu && !this._banChu && !toi && this._yen >= 2 && this._lanChu < 3 && performance.now() - this._canhLuc > (t.co ? 250 : mon > .3 ? 500 : 1500) && performance.now() - this._chuLuc > 900 * this._lanChu) this._guiChu();
-    const chung = { d, toi, mon, lau, ms: r.ms, s1: t.s1, v: r.v, dong: this._dong(top), doc: !!this._banChu, coChu: !!r.coChu };
+    const chung = { d, toi, mon, lau, ms: r.ms, s1: t.s1, s2: t.s2, chuoi: this._chuoi, v: r.v, dong: this._dong(top), doc: !!this._banChu, coChu: !!r.coChu };
     if (t.co) { this._phat({ tt: 'doan', ung, p: t.p, sinhDoi, ...chung }); return; }
     // chưa đủ giống mã nào: có món trong khung thì vẫn đưa các mã gần nhất, ghi rõ là chưa chắc
     const gan = h.vat && (this._yen >= 3 && mon >= .7 || lau > 2500 && mon >= .4) || r.coChu || (ng && this._yen >= 2) ? [...(ng ? [ng] : []), ...top.slice(0, 6).map((x, i) => ({ ...this._ra(x[0], tr[i]), diem: x[1] }))] : [];

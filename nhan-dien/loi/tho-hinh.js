@@ -10,6 +10,7 @@ let mau = null, mauCua = null;          // vector mẫu (Int8) và mã của t�
 let day = [];                           // vector đã dạy trên máy này: { id, sp, v: Int8Array }
 let doan = new Map();                   // đoạn vector mẫu của từng mã: [đầu, cuối)
 let nho = null, vuaRoi = null;          // vector làm mượt qua nhiều khung, vector khung gần nhất
+let nhoZ = [];                          // mỗi khung cắt (đầy, cận, sát) nhớ riêng: { v: vector làm mượt, diem, totV, totK, totT }. Điểm của một mã là điểm cao nhất trong các khung cắt
 let loc = null;                         // Uint8Array theo mã: 1 = được xét. null = xét tất cả
 let NC = { canh: .62, thuoc: .94, chu: .55, cu: .7 };    // các mức "cùng một cảnh" của mô hình đang dùng
 let vat = null;                         // phân biệt khung có hàng / khung trống: { w, b } trên vector
@@ -38,7 +39,7 @@ async function mo(d) {
 }
 /** Nạp vector mẫu của danh mục */
 function napMau(d) {
-  mau = d.mau; mauCua = d.mauCua; soMa = d.soMa; D = d.chieu; tam = null; NC = { ...NC, ...(d.nc || {}) }; vat = d.vat && { w: Float32Array.from(d.vat.w), b: d.vat.b };
+  nhoZ = []; mau = d.mau; mauCua = d.mauCua; soMa = d.soMa; D = d.chieu; tam = null; NC = { ...NC, ...(d.nc || {}) }; vat = d.vat && { w: Float32Array.from(d.vat.w), b: d.vat.b };
   doan = new Map(); for (let r = 0; r < mauCua.length; r++) { const x = doan.get(mauCua[r]); if (x) x[1] = r + 1; else doan.set(mauCua[r], [r, r + 1]); }
 }
 async function chay() { const o = await ses.run({ x: new ort.Tensor('float32', dauVao, [1, 3, N, N]) }); return Float32Array.from(o.y.data); }
@@ -84,6 +85,13 @@ function diemHinh(v, lo = loc, goc = false) {
   }
   for (const x of day) { if ((lo && !lo[x.sp]) || (x.m && !goc)) continue; const s = cham(v, x.v) / 127; if (s > diem[x.sp]) { diem[x.sp] = s; totV[x.sp] = -1; totT[x.sp] = -1; } }
   return diem;
+}
+/** Gộp bảng điểm của các khung cắt: mỗi mã lấy khung nào thấy giống nhất. Món nhỏ cầm xa thì khung sát ăn điểm, hộp to thì khung đầy. */
+function gopKhung() {
+  const ds = nhoZ.filter(Boolean), a = ds[0]; if (ds.length < 2) { ({ totV, totK, totT } = a); return a.diem; }
+  const n = a.diem.length, d = Float32Array.from(a.diem); totV = Int32Array.from(a.totV); totK = Uint8Array.from(a.totK); totT = Int32Array.from(a.totT);
+  for (const x of ds.slice(1)) for (let m = 0; m < n; m++) if (x.diem[m] > d[m]) { d[m] = x.diem[m]; totV[m] = x.totV[m]; totK[m] = x.totK[m]; totT[m] = x.totT[m]; }
+  return d;
 }
 /** Hai vector mẫu vừa cho điểm cao nhất của hai mã giống nhau tới đâu: hai hộp mù khác nhau có thể có cùng một nhân vật */
 function giongTot(a, b) {
@@ -167,20 +175,24 @@ onmessage = async e => {
     else if (d.viec === 'mau') napMau(d);
     else if (d.viec === 'soi') {
       const t = performance.now(), v = await vector(d.rgba);
-      // cùng một cảnh thì trộn với các khung trước cho đỡ nhiễu; đổi món thì làm lại từ đầu
-      const giong = nho ? cham(v, nho) : 0;
-      if (d.moi || !nho || giong < NC.canh) nho = v.slice(); else { for (let i = 0; i < D; i++) nho[i] = nho[i] * 0.6 + v[i] * 0.4; chuan(nho); }
+      // cùng một cảnh thì trộn với các khung trước (cùng cỡ cắt) cho đỡ nhiễu; đổi món thì làm lại từ đầu
+      const z = d.z || 0, cu = nhoZ[z], giong = cu ? cham(v, cu.v) : nho ? 1 : 0, tron = (a, b, cuNang = .6) => { if (!a) return b.slice(); for (let i = 0; i < D; i++) a[i] = a[i] * cuNang + b[i] * (1 - cuNang); return chuan(a); };
+      if (d.moi || !nho || giong < NC.canh) { nhoZ = []; nho = v.slice(); } else if (z < 2) nho = tron(nho, v);      // nho: để dạy máy, giữ món và biết đã đổi cảnh, chỉ tính khung đầy và khung cận
       if (d.moi || (chuV && cham(nho, chuV) < NC.chu)) { chuD = null; chuV = null; }      // đã sang món khác, bỏ chữ vừa đọc
       vuaRoi = v;
-      const diem = diemHinh(nho, null), top = xepHang(diem, d.k || 12, chuD), na = top.map((x, i) => i ? Math.max(giongMa(top[0][0], x[0]), giongTot(top[0][0], x[0])) : 1), tr = top.map(x => totT[x[0]]);
-      const mon = vat ? 1 / (1 + Math.exp(-cham(nho, vat.w) - vat.b)) : 1;
+      const x = nhoZ[z] || (nhoZ[z] = {}); x.v = tron(x.v, v, .4); x.diem = diemHinh(x.v, null); x.totV = totV; x.totK = totK; x.totT = totT;
+      const bang = (diem, chu) => { const top = xepHang(diem, d.k || 12, chu); return { top, na: top.map((x, i) => i ? Math.max(giongMa(top[0][0], x[0]), giongTot(top[0][0], x[0])) : 1), tr: top.map(x => totT[x[0]]) }; };
+      const diem = gopKhung(), { top, na, tr } = bang(diem, chuD);
+      // độ chắc tính trong đúng khung cắt thấy rõ món đứng đầu: mã khác nổi lên ở khung cắt khác (thường là do cảnh nền) thì không kéo độ chắc xuống
+      let rieng = null; if (!chuD && top.length && nhoZ.filter(Boolean).length > 1) { const m = top[0][0], x = nhoZ.reduce((a, b) => !b ? a : !a || b.diem[m] > a.diem[m] ? b : a, null), giu = [totV, totK, totT]; ({ totV, totK, totT } = x); rieng = bang(x.diem, null); [totV, totK, totT] = giu; }
+      const coMon = u => vat ? 1 / (1 + Math.exp(-cham(u, vat.w) - vat.b)) : 1, mon = coMon(nho), monZ = Math.max(...nhoZ.map(x => x ? coMon(x.v) : 0));      // monZ: khung thấy rõ có món nhất. Món nhỏ ở khung đầy hay bị coi là khung trống
       let ngoai = null; if (loc) for (let m = 0; m < soMa; m++) if (!loc[m] && (!ngoai || diem[m] > ngoai[1])) ngoai = [m, diem[m]];      // món ngoài phạm vi đang chọn giống nhất
-      postMessage({ viec: 'soi', lan: d.lan, top, na, tr, mon, ngoai, so: chuD && top.map(x => chuSo[x[0]] || 0), v: nen(nho), giong, coChu: !!chuD, ms: performance.now() - t });
+      postMessage({ viec: 'soi', lan: d.lan, top, na, tr, rieng, mon, monZ, ngoai, so: chuD && top.map(x => chuSo[x[0]] || 0), v: nen(nho), giong, coChu: !!chuD, ms: performance.now() - t });
     }
     else if (d.viec === 'moChu') { await moChu(d); postMessage({ viec: 'moChu', lan: d.lan, ok: 1 }); }
     else if (d.viec === 'chu') { if (!docChu) throw new Error('Chưa có bộ đọc chữ'); postMessage({ viec: 'chu', lan: d.lan, ...await docHop(d) }); }
     else if (d.viec === 'mauGoc') { mauGoc = { mau: d.mau, cua: d.cua }; postMessage({ viec: 'mauGoc', lan: d.lan }); }
-    else if (d.viec === 'mauTrong') { mauTrong = { mau: d.mau, cua: d.cua, dau: d.dau, ma: d.ma }; soNgoai = d.soNgoai || 0; postMessage({ viec: 'mauTrong', lan: d.lan }); }
+    else if (d.viec === 'mauTrong') { mauTrong = { mau: d.mau, cua: d.cua, dau: d.dau, ma: d.ma }; soNgoai = d.soNgoai || 0; nhoZ = []; postMessage({ viec: 'mauTrong', lan: d.lan }); }
     else if (d.viec === 'manh') {                         // thêm một góc nhìn (v), gắn chữ (chu) cho góc cuối, hoặc xoá hết
       if (d.hc) hcManh = { ...hcManh, ...d.hc };
       if (d.xoa) manh = []; else if (d.v) { const f = Float32Array.from(d.v, x => x / 127); manh.push({ diem: diemManh(chuan(f)), chu: [] }); if (manh.length > 14) manh.shift(); }

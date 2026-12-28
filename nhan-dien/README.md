@@ -16,8 +16,8 @@ Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một d
 ## Cách nhận
 
 1. **Mã vạch** trên tem TOTY, mã vạch gốc của hãng có sẵn trong dữ liệu (từ bản 2026-12-26.3), hoặc mã vạch gốc máy đã học: chắc chắn, dùng trước.
-2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn.
-   - **Món bên trong hộp**: ngoài vector của cả ảnh, app còn có vector của từng món tách riêng (từng nhân vật hộp mù, từng con quay, tay phóng). Cầm rời một món thì app ra mã của hộp chứa nó, kèm hình và tên món. Món có trong nhiều mã thì app liệt kê hết để người bấm chọn, không tự chốt.
+2. **Hình**: mô hình TinyViT-11M đã tinh chỉnh bằng ảnh sản phẩm TOTY biến khung hình thành vector 256 chiều, so với vector mẫu của mọi mã. Chắc thì tự chốt, chưa chắc thì đưa các mã gần nhất để người bấm chọn. Từ bản 28.1 mỗi vòng soi ba khung cắt (đầy, 78%, 55% khung ngắm), chấm điểm riêng rồi mỗi mã lấy khung thấy giống nhất, nên món nhỏ cầm xa vẫn nhận được.
+   - **Món bên trong hộp**: ngoài vector của cả ảnh, app còn có vector của từng món tách riêng (từng nhân vật hộp mù, từng con quay, tay phóng). Cầm rời một món thì app ra mã của hộp chứa nó, kèm hình và tên món. Món có trong nhiều mã thì app báo "Đã nhận ra" kèm tên món, rồi đưa các mã để người bấm chọn, không tự ghi.
    - **Mẫu cùng dòng mà TOTY chưa có mã**: kho riêng `ngoai-*.bin` giữ hình các dòng hàng cùng hãng hoặc cùng nhân vật với hàng đang bán nhưng chưa có trong product list. Soi trúng thì app báo "Chưa có mã TOTY", nói là dòng gì và gần với mã nào; không bao giờ tự chốt, không ghi vào Đã nhận, không xét khi đang chọn phạm vi hoặc soi Vài mảnh. Khi TOTY nhập về và có mã thì nối bằng `noiNgoai` trong công cụ cập nhật, không phải tìm lại ảnh.
 3. **Chữ trên hộp**: hình chưa đủ chắc thì đọc chữ trên vỏ hộp (tên hãng, IP, tên dòng, số model) rồi cộng vào điểm. Hộp mới chưa có ảnh mẫu vẫn ra được đúng dòng hàng và danh sách mã của dòng đó.
 4. **Dạy máy**: mỗi lần bấm Đúng hoặc chọn lại mã, máy nhớ thêm góc nhìn đó (và mã vạch lạ vừa thấy trên hộp). Góc đã dạy giữ trên máy kèm một ảnh nhỏ 224×224, nên đổi mô hình vẫn dùng tiếp được; chỉ ra khỏi máy khi người dùng bấm Xuất.
@@ -36,6 +36,17 @@ Nút "Mọi hãng" ở góc trên thu hẹp phạm vi tìm: một hãng, một d
 | `sw.js` | Giữ app trên máy, bật chạy nhiều luồng |
 
 Sửa bất kỳ tệp giao diện nào thì đổi số `BAN` ở đầu `sw.js`, nếu không máy nhân viên vẫn dùng bản cũ.
+
+## Lên bản mới (từ bản 2026-12-28.1)
+
+- Mở app, quay lại app, hoặc mỗi 15 phút khi đang mở: app hỏi máy chủ, tải ngầm bản mới, soát đủ số byte từng tệp rồi mới ghi nhận. Lúc rảnh tay (không mở hộp thoại, không gõ chữ, không soi dở vài mảnh) thì tự nạp lại trang đúng một lần. Mất mạng thì chạy bản đang có.
+- Góc dưới màn hình soi luôn ghi đang chạy bản nào. Bấm vào đó để hỏi bản mới ngay.
+- Máy còn giữ vỏ app trước bản 28.1 thì `sw.js` mới tự nạp lại trang giúp ở lần mở kế tiếp.
+- Vỏ mới chờ ở trạng thái `waiting` cho tới khi trang nhắn `nhay`; đừng gọi `skipWaiting()` vô điều kiện, vì trang đang chạy có thể nhận nhầm tệp của bản sau.
+
+## Báo app nhận sai
+
+Mã khác → "App nhận sai? Gửi ảnh báo lỗi": app gói khung camera đang thấy cùng số liệu (bản dữ liệu, trạng thái, điểm của 6 mã đầu, độ sáng, camera) thành một tấm ảnh để gửi đi. Ảnh chỉ rời máy khi người dùng bấm Gửi, và không chứa mã truy cập.
 
 ## Nối vào máy quét ra/vào sau này
 
