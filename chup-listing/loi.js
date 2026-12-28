@@ -114,12 +114,15 @@ function chiaAnh(a,cua,ai){
   const D=L.filter(x=>x.d<1/0).sort((x,y)=>x.d-y.d),G=L.filter(x=>x.p<=20).sort((x,y)=>x.p-y.p);
   const gan=[...new Set([...G.slice(0,3),...D.slice(0,6)].map(x=>x.id))];
   if(a.g){
-    const o=D.filter(x=>x.d<=.3);
+    const o=D.filter(x=>x.d<=.6||(x.p<=5&&x.d<=1.2));      // GPS điện thoại chỉ tương đối, trong nhà hay lệch vài trăm mét
     if(!o.length)return{id:null,chac:false,vi:D.length?'GPS cách cửa hàng gần nhất '+(D[0].d<10?D[0].d.toFixed(1).replace('.',','):Math.round(D[0].d))+' km':'Không có cửa hàng nào gần',gan};
-    const c=o.filter(x=>x.d<=o[0].d+.15);
+    const c=o.filter(x=>x.d<=o[0].d+.25);
     if(c.length===1){
+      const gio=L.filter(x=>x.p<=5&&x.d<=1.2).sort((x,y)=>x.p-y.p);          // GPS lệch sang tiệm kế bên: tin giờ chụp
+      if(gio.length&&gio[0].id!==c[0].id&&c[0].p>8&&(gio.length===1||gio[1].p-gio[0].p>=2))return{id:gio[0].id,chac:true,vi:'theo giờ chụp, GPS lệch '+Math.round(gio[0].d*100)*10+' m',gan};
       const kh=G[0];if(kh&&kh.p<=3&&kh.id!==c[0].id&&!(c[0].p<=20)&&(D.find(x=>x.id===kh.id)||{}).d>1)return{id:c[0].id,chac:false,vi:'GPS và giờ chụp chỉ hai cửa hàng khác nhau',gan};
-      return{id:c[0].id,chac:true,vi:'theo GPS',gan};
+      if(c[0].d>.3&&c[0].p>20)return{id:c[0].id,chac:false,vi:'GPS lệch khoảng '+Math.round(c[0].d*100)*10+' m',gan};
+      return{id:c[0].id,chac:true,vi:c[0].p<=20?'theo GPS và giờ chụp':'theo GPS',gan};
     }
     const t=c.filter(x=>x.p<=20).sort((x,y)=>x.p-y.p);
     if(t.length&&(t.length===1||t[1].p-t[0].p>=2))return{id:t[0].id,chac:true,vi:'theo GPS và giờ chụp',gan};
