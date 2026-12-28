@@ -76,4 +76,56 @@ function duongVe(bd,ve,diem,them){
   const ds=nhat.map(i=>diem[i-1]);
   return{ds,thang,them:so?ph:0,tong:thang+(so?ph:0)};
 }
-if(typeof module!=='undefined')module.exports={km,phut,xep,duongVe,dai};
+
+// ---- Ảnh Timemark ----
+/** Đọc giờ chụp và GPS trong file JPEG. buf: 256 KB đầu là đủ. Trả {g:[lat,lng]|null, t:ms|null} */
+function docExif(buf){
+  const r={g:null,t:null},v=new DataView(buf),n=v.byteLength;
+  try{
+    if(v.getUint16(0)!==0xFFD8)return r;let p=2;
+    while(p+4<n){const m=v.getUint16(p),l=v.getUint16(p+2);if((m&0xFF00)!==0xFF00||m===0xFFDA)break;
+      if(m===0xFFE1&&v.getUint32(p+4)===0x45786966){
+        const T=p+10,le=v.getUint16(T)===0x4949,u2=o=>v.getUint16(o,le),u4=o=>v.getUint32(o,le);
+        const doc=o=>{const x={};if(!o)return x;for(let i=0,c=u2(T+o);i<c;i++){const e=T+o+2+i*12;x[u2(e)]={k:u2(e+2),c:u4(e+4),e:e+8}}return x};
+        const chu=x=>{if(!x)return'';const o=x.c>4?T+u4(x.e):x.e;let s='';for(let i=0;i<x.c&&v.getUint8(o+i);i++)s+=String.fromCharCode(v.getUint8(o+i));return s};
+        const do_=x=>{const o=T+u4(x.e),f=i=>{const b=u4(o+i*8+4);return b?u4(o+i*8)/b:0};return f(0)+f(1)/60+f(2)/3600};
+        const G0=doc(u4(T+4)),E=G0[0x8769]?doc(u4(G0[0x8769].e)):{},G=G0[0x8825]?doc(u4(G0[0x8825].e)):{};
+        const k=(chu(E[0x9003])||chu(E[0x9004])||chu(G0[0x0132])).match(/^(\d{4})\D(\d\d)\D(\d\d)\D(\d\d)\D(\d\d)\D(\d\d)/);
+        if(k){const t=Date.UTC(+k[1],k[2]-1,+k[3],+k[4],+k[5],+k[6])-7*36e5;if(t>1.4e12)r.t=t}      // giờ Việt Nam
+        if(G[2]&&G[4]){let a=do_(G[2]),b=do_(G[4]);if(/S/i.test(chu(G[1])))a=-a;if(/W/i.test(chu(G[3])))b=-b;if((a||b)&&Math.abs(a)<=90&&Math.abs(b)<=180)r.g=[a,b]}
+        return r;
+      }
+      p+=2+l;
+    }
+  }catch{}
+  return r;
+}
+/** Giờ chụp nằm trong tên file, ví dụ 20261229_102835 hay 2026-12-29 10.28.35 */
+function gioTuTen(ten){const k=String(ten).match(/(20\d\d)[-_.]?([01]\d)[-_.]?([0-3]\d)[-_. T]+([0-2]\d)[-_.:h]?([0-5]\d)(?:[-_.:]?([0-5]\d))?/);
+  return k?Date.UTC(+k[1],k[2]-1,+k[3],+k[4],+k[5],+(k[6]||0))-7*36e5:null}
+/** Ảnh này thuộc cửa hàng nào.
+ *  a: {g,t}; cua: [{id,l,chup:[[giây,người,lat,lng]]}]; ai: người chụp
+ *  So GPS với cả toạ độ cửa hàng lẫn GPS thật của ảnh chụp bằng app; hai cửa hàng sát nhau thì xét thêm giờ chụp.
+ *  Trả {id, chac, vi, gan:[id gần nhất...]} */
+function chiaAnh(a,cua,ai){
+  const L=cua.map(c=>{const m=c.chup.filter(x=>x[1]===ai);
+    return{id:c.id,d:a.g?Math.min(chim(a.g,c.l),...c.chup.filter(x=>x[2]).map(x=>chim(a.g,[x[2],x[3]]))):Infinity,
+      p:a.t?Math.min(Infinity,...m.map(x=>Math.abs(a.t/1000-x[0])/60)):Infinity}});
+  const D=L.filter(x=>x.d<1/0).sort((x,y)=>x.d-y.d),G=L.filter(x=>x.p<=20).sort((x,y)=>x.p-y.p);
+  const gan=[...new Set([...G.slice(0,3),...D.slice(0,6)].map(x=>x.id))];
+  if(a.g){
+    const o=D.filter(x=>x.d<=.3);
+    if(!o.length)return{id:null,chac:false,vi:D.length?'GPS cách cửa hàng gần nhất '+(D[0].d<10?D[0].d.toFixed(1).replace('.',','):Math.round(D[0].d))+' km':'Không có cửa hàng nào gần',gan};
+    const c=o.filter(x=>x.d<=o[0].d+.15);
+    if(c.length===1){
+      const kh=G[0];if(kh&&kh.p<=3&&kh.id!==c[0].id&&!(c[0].p<=20)&&(D.find(x=>x.id===kh.id)||{}).d>1)return{id:c[0].id,chac:false,vi:'GPS và giờ chụp chỉ hai cửa hàng khác nhau',gan};
+      return{id:c[0].id,chac:true,vi:'theo GPS',gan};
+    }
+    const t=c.filter(x=>x.p<=20).sort((x,y)=>x.p-y.p);
+    if(t.length&&(t.length===1||t[1].p-t[0].p>=2))return{id:t[0].id,chac:true,vi:'theo GPS và giờ chụp',gan};
+    return{id:(t[0]||c[0]).id,chac:false,vi:'Có '+c.length+' cửa hàng sát nhau',gan};
+  }
+  if(G.length&&G[0].p<=5&&(G.length===1||G[1].p-G[0].p>=2))return{id:G[0].id,chac:true,vi:'theo giờ chụp, ảnh không có GPS',gan};
+  return{id:G.length?G[0].id:null,chac:false,vi:a.t?'Ảnh không có GPS':'Ảnh không có GPS và giờ chụp',gan};
+}
+if(typeof module!=='undefined')module.exports={km,phut,xep,duongVe,dai,docExif,gioTuTen,chiaAnh};
