@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Chụp listing</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1f2937">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chụp listing">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<script>/* iPhone: không gắn manifest để biểu tượng trên màn hình chính giữ luôn mã trong link */
+if(!/iPhone|iPad|iPod/.test(navigator.userAgent))document.write('<link rel="manifest" href="manifest.webmanifest">')</script>
+<style>
+:root{--bg:#f5f5f4;--card:#fff;--ink:#1c1917;--mute:#57534e;--line:#e7e5e4;--brand:#b91c1c;--dark:#1f2937;--ok:#15803d;--warn:#92400e;--warnbg:#fef3c7}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+button,input,select{font:inherit;color:inherit}
+button,a.nut{min-height:48px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:10px 14px;font-weight:600;cursor:pointer;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
+button:active,a.nut:active{background:#f0efee}
+:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.chinh{background:var(--brand);border-color:var(--brand);color:#fff}.chinh:active{background:#991b1b}
+.toi,a.nut.toi{background:var(--dark);border-color:var(--dark);color:#fff}.toi:active{background:#111827}
+.chu{border:0;background:none;padding:8px 0;min-height:44px;font-weight:500;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.day{width:100%}
+header{background:var(--dark);color:#fff;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;position:sticky;top:0;z-index:5}
+header>div,main{max-width:560px;margin:auto}
+.dong{display:flex;gap:10px;align-items:center;justify-content:space-between}
+h1{font-size:19px;margin:0}
+header button{background:rgba(255,255,255,.12);border:0;color:#fff;min-height:44px}
+.che{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:rgba(255,255,255,.1);border-radius:10px;padding:4px;margin-top:8px}
+.che button{background:none;min-height:44px;padding:6px;border-radius:8px;font-weight:500}
+.che button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:700}
+main{padding:12px 12px 0}
+.the{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+.tin{padding:10px 14px;border-radius:10px;margin-bottom:12px;background:#fff;border:1px solid var(--line);font-size:15px}
+.tin.ok{color:var(--ok)}.tin.cho{background:var(--warnbg);color:var(--warn);border-color:#fde68a}
+.tin button{margin-top:8px}
+h2{font-size:21px;line-height:1.25;margin:4px 0;text-wrap:balance}
+.mo{color:var(--mute);font-size:15px}
+.cach{font-weight:700;color:var(--brand)}
+.hai{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.to{min-height:60px;font-size:18px;margin-top:14px}
+.ghi{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 12px;font-size:15px;margin-top:10px}
+.anh{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.anh button{padding:0;min-height:0;aspect-ratio:1;overflow:hidden;position:relative;background:#e7e5e4}
+.anh img{width:100%;height:100%;object-fit:cover;display:block}
+.anh span{position:absolute;left:0;right:0;bottom:0;font-size:12px;font-weight:600;background:rgba(28,25,23,.78);color:#fff;padding:2px}
+.anh .xong span{background:var(--ok)}
+.chip{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.chip button{min-height:44px;font-weight:500}
+.chip button[aria-pressed=true]{background:var(--dark);color:#fff;border-color:var(--dark)}
+h3{font-size:15px;margin:20px 4px 8px;display:flex;justify-content:space-between;gap:8px}
+h3 span{font-weight:500;color:var(--mute)}
+.ds{list-style:none;margin:0 0 12px;padding:0;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ds li+li{border-top:1px solid var(--line)}
+.ds button{width:100%;border:0;border-radius:0;justify-content:space-between;text-align:left;font-weight:600;padding:12px 14px}
+.ds .mo{display:block;font-weight:400}
+.ds em{font-style:normal;font-size:14px;color:var(--mute);white-space:nowrap;font-weight:500}.ds .co{color:var(--ok);font-weight:700}
+.ds .so{flex:none;width:28px;height:28px;border-radius:50%;background:var(--dark);color:#fff;font-size:14px;display:grid;place-items:center}
+.ds .giua{flex:1;min-width:0}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input,select{width:100%;min-height:48px;border:1px solid #d6d3d1;border-radius:10px;padding:10px 12px;background:#fff}
+dialog{border:0;border-radius:14px;padding:18px;width:min(92vw,480px);max-height:86vh;overflow:auto;color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog img{width:100%;border-radius:10px}
+.thanh{height:6px;border-radius:3px;background:#e7e5e4;margin-top:6px;overflow:hidden}.thanh i{display:block;height:100%;background:var(--ok)}
+.an{display:none!important}
+</style>
+</head>
+<body>
+<header id="dau" class="an"><div>
+  <div class="dong"><h1>Chụp listing</h1><button id="nguoi" data-v="nguoi"></button></div>
+  <div class="che" id="che"></div>
+</div></header>
+<main id="than"></main>
+<dialog id="hop"></dialog>
+<input id="may" class="an" type="file" accept="image/*" capture="environment">
+<input id="kho" class="an" type="file" accept="image/*" multiple>
+<script src="loi.js"></script>
+<script>
+const API='https://script.google.com/macros/s/AKfycbzH-irxUGNx4Vk9S3poer3rPNZoaSjxzIq6rcFuvTfTi7exdOKhHgRX-0BobDw5jYEoUQ/exec',$=i=>document.getElementById(i);
+const nho={get(k){try{return JSON.parse(localStorage.getItem('chup_'+k))}catch{return null}},set(k,v){try{localStorage.setItem('chup_'+k,JSON.stringify(v))}catch{}}};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let DS=nho.get('ds'),ST=nho.get('st')||{},Q=[],S={},toi=nho.get('toi'),xem=nho.get('xem')||toi,che='di',mo=nho.get('mo'),quanDo=nho.get('quan'),gps=null,gpsLoi='',dem={},ve=null,moLy=false,loiGui='';
+const homNay=()=>new Date().toDateString();
+let hoan=nho.get('hoan');if(!hoan||hoan.d!==homNay())hoan={d:homNay(),s:[]};
+let veDen=nho.get('veDen'),them=nho.get('them')||30,gioVe=nho.get('gioVe')||17,tatNhac=nho.get('tatNhac')===homNay(),caNhom=!!nho.get('caNhom');
+
+/* ---------- kho ảnh trên máy ---------- */
+let db=null,tam=new Map();
+const moDb=()=>new Promise(ok=>{try{const r=indexedDB.open('chup-listing',1);r.onupgradeneeded=()=>{r.result.createObjectStore('viec',{keyPath:'u'});r.result.createObjectStore('tep',{keyPath:'u'})};r.onsuccess=()=>{db=r.result;ok()};r.onerror=()=>ok()}catch{ok()}});
+const kho=(ten,che,f)=>new Promise((ok,no)=>{const t=db.transaction(ten,che),r=f(t.objectStore(ten));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(t.error||new Error('Máy hết chỗ'))});
+const giuViec=v=>db?kho('viec','readwrite',o=>o.put(v)):Promise.resolve();
+const giuTep=async(u,buf)=>{if(db)try{return await kho('tep','readwrite',o=>o.put({u,buf}))}catch{}tam.set(u,buf)};
+const layTep=async u=>tam.get(u)||(db&&(await kho('tep','readonly',o=>o.get(u))||{}).buf);
+const boTep=u=>{tam.delete(u);return db?kho('tep','readwrite',o=>o.delete(u)):Promise.resolve()};
+const boViec=u=>{Q=Q.filter(x=>x.u!==u);boTep(u);return db?kho('viec','readwrite',o=>o.delete(u)):Promise.resolve()};
+
+/* ---------- máy chủ ---------- */
+async function goi(b,han=90000){
+  const c=new AbortController(),h=setTimeout(()=>c.abort(),han);let r;
+  try{r=await(await fetch(API,{method:'POST',body:JSON.stringify({k:nho.get('ma'),ai:toi,...b}),signal:c.signal})).json()}
+  catch{throw Object.assign(new Error(navigator.onLine?'mạng yếu hoặc Google đang bận':'mất mạng'),{mang:1})}
+  finally{clearTimeout(h)}
+  if(!r.ok)throw new Error(r.e||'lỗi không rõ');return r;
+}
+const b64=buf=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(new Blob([buf]))});
+const ghiSt=(id,s)=>{ST[id]=s;nho.set('st',ST)};
+let dangGui=false,hen=0,lan=0;
+async function gui(){
+  if(dangGui||!DS)return;dangGui=true;clearTimeout(hen);loiGui='';let hong=0;veTin();
+  for(const v of Q.filter(x=>!x.xong)){
+    if(!Q.includes(v))continue;
+    try{
+      let r;const s=S[v.id];
+      if(v.k==='bo')r=await goi({a:'bo',id:v.id,r:v.r,ai:v.ai});
+      else{const buf=await layTep(v.u);if(!buf){await boViec(v.u);continue}
+        r=await goi({a:'anh',id:v.id,u:v.u,c:s.c,t:s.f||s.t,ai:v.ai,l:v.l,m:v.m,d:await b64(buf)})}
+      ghiSt(v.id,r.s);lan=0;
+      if(!Q.includes(v)){if(v.k!=='bo')goi({a:'xoa',id:v.id,u:v.u}).then(r=>{ghiSt(v.id,r.s);ve_()}).catch(()=>{})}
+      else if(v.k==='bo')await boViec(v.u);else{v.xong=1;await giuViec(v);await boTep(v.u)}
+      ve_();
+    }catch(e){loiGui=e.message;hong++;if(e.mang)break}
+  }
+  dangGui=false;
+  if(hong)hen=setTimeout(gui,[5,15,30,60][Math.min(lan++,3)]*1000);
+  else if(Q.some(x=>!x.xong))return gui();
+  veTin();
+}
+let lucDong=0,taoF=false;
+async function dongBo(){
+  if(!DS||Date.now()-lucDong<20000)return;lucDong=Date.now();
+  try{ST=(await goi({a:'xem'},40000)).st;nho.set('st',ST);che==='ds'?ve_():veNhe();taoFolder()}catch{lucDong=0}
+}
+async function taoFolder(){        // cửa hàng nào chưa có folder thì nhờ máy chủ tạo sẵn
+  if(taoF)return;taoF=true;
+  try{for(let i=0;i<40;i++){const t=DS.stores.filter(s=>!s.x&&!(ST[s.id]||{}).f).slice(0,20);if(!t.length)break;Object.assign(ST,(await goi({a:'folder',ds:t.map(s=>[s.id,s.c,s.f||s.t])})).st);nho.set('st',ST)}}catch{}
+  taoF=false;
+}
+
+/* ---------- trạng thái cửa hàng ---------- */
+const anhMay=id=>Q.filter(x=>x.id===id&&x.k!=='bo');
+const soAnh=id=>{const s=ST[id]||{},u=s.u||[];return(s.n||0)+anhMay(id).filter(x=>!u.includes(x.u)&&!x.xong).length};
+const lyDo=id=>{const v=Q.filter(x=>x.id===id&&x.k==='bo').pop();return v?(v.r?{r:v.r,b:v.ai}:null):(ST[id]||{}).x};
+const xong=id=>soAnh(id)>0||!!lyDo(id);
+const cua=w=>DS.stores.filter(s=>s.w===w&&!s.x);
+const dangO=()=>gps?gps.l:(nho.get('cho')||DS.ve[toi].l);
+function gom(ds){const m={};for(const s of ds)(m[s.i]=m[s.i]||{i:s.i,l:DS.stops[s.i].l,p:DS.stops[s.i].p,q:s.q,s:[]}).s.push(s.id);return Object.values(m)}
+const diem=s=>s.i?DS.stops[s.i].l:s.l;
+const chuaLam=w=>cua(w).filter(s=>!xong(s.id)&&!hoan.s.includes(s.id));
+/** Điểm nên đi tiếp + vài chỗ gần khác */
+function goiY(){
+  const bd=dangO();
+  if(ve){const d=tinhVe().ds.flatMap(x=>x.s);return{nen:d[0],khac:d.slice(1),ve:1}}
+  let ds=chuaLam(xem);
+  if(!ds.length)return{nen:null,khac:[]};
+  const cungCho=ds.filter(s=>km(bd,diem(s))<.15).sort((a,b)=>km(bd,diem(a))-km(bd,diem(b)))[0];
+  const ngay=Math.min(...ds.map(s=>s.d));
+  if(quanDo&&!ds.some(s=>s.q===quanDo))quanDo=null;
+  const pool=ds.filter(s=>s.d===(quanDo?ds.find(x=>x.q===quanDo).d:ngay));
+  const r=xep(bd,gom(pool),(veDen||DS.ve[xem]).l,quanDo);
+  const nen=cungCho?cungCho.id:r[0].s[0];
+  const khac=ds.filter(s=>s.id!==nen).map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1]).slice(0,4).map(x=>x[0]);
+  return{nen,khac};
+}
+function tinhVe(){
+  let ds=chuaLam(xem);if(caNhom)ds=DS.people.flatMap(chuaLam);
+  return duongVe(dangO(),ve.l,gom(ds),Math.max(0,(ve.han-Date.now())/60000-phut(km(dangO(),ve.l))));
+}
+function datMo(id){mo=id;moLy=false;nho.set('mo',id)}
+function tiep(){
+  if(mo&&S[mo]&&xong(mo)){quanDo=S[mo].q;nho.set('quan',quanDo);if(!gps)nho.set('cho',diem(S[mo]))}
+  layGps(true).then(()=>{datMo(goiY().nen);ve_();scrollTo({top:0})});dongBo();
+}
+
+/* ---------- GPS ---------- */
+let theoDoi=null;
+function layGps(moi){
+  if(!navigator.geolocation){gpsLoi='Máy này không có GPS';return Promise.resolve()}
+  return new Promise(ok=>{let r=false;const x=()=>{if(!r){r=true;ok()}};setTimeout(x,moi?2500:8000);
+    if(moi&&gps&&Date.now()-gps.t<8000)return x();
+    navigator.geolocation.getCurrentPosition(p=>{nhanGps(p);x()},e=>{loiGps(e);x()},{enableHighAccuracy:true,timeout:15000,maximumAge:5000})});
+}
+function nhanGps(p){gps={l:[p.coords.latitude,p.coords.longitude],t:Date.now(),r:p.coords.accuracy};gpsLoi='';nho.set('cho',gps.l)}
+function loiGps(e){gpsLoi=e.code===1?'Máy đang chặn vị trí của app. Bật quyền Vị trí trong cài đặt trình duyệt để app gợi ý đúng chỗ.':'Chưa bắt được GPS, app đang tính từ chỗ gần nhất đã biết.'}
+let nhan=false,henVe=0,lucVe=0;   // vẽ lại nhẹ: tối đa 5 giây một lần, không vẽ khi đang bấm hoặc đang gõ
+addEventListener('pointerdown',()=>nhan=true,true);for(const e of['pointerup','pointercancel'])addEventListener(e,()=>setTimeout(()=>nhan=false,350),true);
+function veNhe(){
+  if(henVe||che==='ds'||(che==='ve'&&!ve))return;
+  henVe=setTimeout(()=>{henVe=0;if(nhan||$('hop').open)return veNhe();lucVe=Date.now();ve_()},Math.max(50,5000-(Date.now()-lucVe)));
+}
+function batGps(){
+  if(!navigator.geolocation||theoDoi!==null)return;
+  theoDoi=navigator.geolocation.watchPosition(p=>{const cu=gps;nhanGps(p);if(!cu&&mo&&!xong(mo)&&!nho.get('chonTay'))datMo(goiY().nen);if(!cu||km(cu.l,gps.l)>.02)veNhe()},e=>{const c=gpsLoi;loiGps(e);if(c!==gpsLoi)veNhe()},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+}
+function tatGps(){if(theoDoi!==null){navigator.geolocation.clearWatch(theoDoi);theoDoi=null}}
+
+/* ---------- vẽ ---------- */
+const fkm=d=>d<1?Math.max(10,Math.round(d*100)*10)+' m':d.toFixed(1).replace('.',',')+' km';
+const gio=ph=>{const d=new Date(Date.now()+ph*60000);return d.getHours()+'h'+String(d.getMinutes()).padStart(2,'0')};
+const chiDuong=g=>'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(g)+'&travelmode=two-wheeler';
+const soCho=()=>Q.filter(x=>!x.xong).length;
+function veTin(){const e=$('tin');if(!e)return;const n=soCho();
+  e.className='tin '+(n?'cho':'ok');e.classList.toggle('an',!n&&!Q.length);
+  e.innerHTML=n?(loiGui?`Còn ${n} mục chưa gửi (${esc(loiGui)}). App tự gửi lại, đừng xoá app.<br><button data-v="guiLai">Gửi lại ngay</button>`:`Đang gửi ${n} mục lên Drive…`):'Đã lưu hết lên Drive'}
+function theCuaHang(id){
+  const s=S[id],d=km(dangO(),diem(s)),n=soAnh(id),x=lyDo(id),may=anhMay(id),st=ST[id]||{},khac=(st.n||0)-may.filter(v=>(st.u||[]).includes(v.u)).length;
+  return `<section class="the" aria-label="Cửa hàng đang chọn">
+  <div class="mo">${esc(s.q)} · <span class="cach">${fkm(d)}</span>${d>.05?' · khoảng '+Math.round(phut(d))+' phút':''}</div>
+  <h2>${esc(s.t)}</h2>
+  <div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}
+  ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
+  ${x?`<div class="ghi">Không chụp được: ${esc(x.r)} (${esc(x.b)}) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
+  ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?'Đã lưu':'Chờ gửi'}</span></button>`).join('')}</div>`:''}
+  ${khac>0?`<div class="mo" style="margin-top:10px">Trên Drive đã có ${khac} ảnh${may.length?' khác':''} (${esc(st.b)} chụp)</div>`:''}
+  ${n&&gps&&d>.7?`<div class="ghi">Bạn đang cách cửa hàng này ${fkm(d)}. Kiểm tra lại ảnh đã đúng cửa hàng chưa.</div>`:''}
+  ${n||x?`<button class="chinh day to" data-v="tiep">Tiếp</button><div class="hai"><button data-v="chup">Chụp thêm</button><button data-v="chon">Chọn ảnh có sẵn</button></div>`
+  :`<button class="chinh day to" data-v="chup">Chụp ảnh</button><div class="hai"><a class="nut toi" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a><button data-v="chon">Chọn ảnh có sẵn</button></div>`}
+  <div class="dong" style="flex-wrap:wrap;margin-top:6px">${n||x?`<a class="chu nut" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a>`:`<button class="chu" data-v="ly">Không chụp được</button><button class="chu" data-v="hoan">Để sau</button>`}
+  ${s.p?`<a class="chu nut" href="tel:${s.p}">Gọi</a>`:''}${st.f?`<a class="chu nut" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${st.f}">Mở folder</a>`:''}</div>
+  ${moLy&&!n?`<div class="chip">${['Đóng cửa','Không cho chụp','Không có hàng','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
+  </section>`}
+const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${s.w!==xem?' · phần của '+esc(s.w):''}</span></span>${n?`<em class="co">${n} ảnh</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
+function ve_(){
+  if(!DS||!toi)return veVao();
+  $('dau').classList.remove('an');
+  const C=cua(xem),X=C.filter(s=>xong(s.id)).length;
+  $('nguoi').textContent=`${xem} ${X}/${C.length}`;$('nguoi').setAttribute('aria-label',`Phần của ${xem}, xong ${X} trên ${C.length}. Bấm để đổi`);
+  $('che').innerHTML=[['di','Đi tiếp'],['ve','Đường về'],['ds','Danh sách']].map(([k,t])=>`<button data-v="che" data-k="${k}" aria-pressed="${che===k}">${t}</button>`).join('');
+  let h='';
+  if(/Zalo|FBAN|FBAV|Messenger/i.test(navigator.userAgent))h+='<div class="tin cho">Đang mở trong Zalo hoặc Messenger. Bấm dấu ba chấm, chọn Mở bằng trình duyệt để GPS và máy ảnh chạy đúng.</div>';
+  h+='<div id="tin" class="tin an" role="status"></div>';
+  if(gpsLoi&&che!=='ds')h+=`<div class="tin cho">${gpsLoi}</div>`;
+  if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh vẫn ghi tên ${esc(toi)}.</div>`;
+  if(che==='ds')h+=veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi();
+  $('than').innerHTML=h;veTin();
+}
+function veDi(){
+  let h='';
+  const nay=new Date(),con=gioVe*60-(nay.getHours()*60+nay.getMinutes());
+  if(!ve&&con<=30&&con>-240&&!tatNhac)h+=`<div class="tin cho"><b>${con>0?`Còn ${con} phút tới ${gioVe}h`:`Đã qua ${gioVe}h`}.</b> Muốn về và ghé các cửa hàng chưa có ảnh dọc đường không?<div class="hai"><button class="toi" data-v="che" data-k="ve">Đường về</button><button data-v="tatNhac">Chưa về</button></div></div>`;
+  let r=goiY();
+  if(!mo||!S[mo]||(hoan.s.includes(mo)&&!xong(mo)))datMo(r.nen);
+  if(ve){const t=tinhVe();h+=`<div class="the"><div class="dong"><div><b>Về ${esc(ve.t)}</b><div class="mo">${t.ds.length?`Ghé ${t.ds.reduce((a,x)=>a+x.s.length,0)} cửa hàng, tới nơi khoảng ${gio(t.tong)}`:`Không còn cửa hàng nào kịp ghé. Về thẳng tới nơi khoảng ${gio(t.thang)}`}</div></div><button data-v="tatVe">Tắt</button></div>
+    <a class="nut day ${t.ds.length?'':'toi'}" style="margin-top:10px" target="_blank" rel="noopener" href="${linkVe(t.ds)}">${t.ds.length?'Mở cả đường về trên Google Maps':'Mở Google Maps về thẳng'}</a></div>`;
+    if(!t.ds.length&&(!mo||!xong(mo)))return h}
+  if(!mo)return h+`<div class="the"><h2>${hoan.s.some(i=>S[i].w===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':'Xong hết phần của '+esc(xem)}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</div>`;
+  if(gps&&!xong(mo)&&km(gps.l,diem(S[mo]))>.3){const o=DS.stores.filter(s=>!s.x&&!xong(s.id)&&km(gps.l,diem(s))<.15).sort((a,b)=>km(gps.l,diem(a))-km(gps.l,diem(b)))[0];
+    if(o)h+=`<div class="tin"><b>Bạn đang ở ngay ${esc(o.t)}</b>, chỗ này chưa có ảnh.<br><button data-v="mo" data-id="${o.id}">Chụp chỗ này</button></div>`}
+  h+=theCuaHang(mo);
+  const k=[r.nen,...r.khac].filter(i=>i&&i!==mo&&!xong(i)).slice(0,ve?9:4);
+  if(k.length)h+=`<h3>${ve?'Tiếp theo trên đường về':'Hoặc đi chỗ gần khác'}</h3><ul class="ds">${k.map((i,j)=>dong(i,ve?j+1:0)).join('')}</ul>`;
+  if(!xong(mo)&&r.nen&&r.nen!==mo)h+='<button class="day" data-v="tiep">Tính lại từ chỗ đang đứng</button>';
+  return h;
+}
+function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
+function veChonVe(){
+  const d=veDen||DS.ve[toi],g=nho.get('diemDen')||[],ds=[DS.ve[toi],...g];
+  return `<section class="the"><h2>Đường về</h2><div class="mo">App chỉ chọn cửa hàng chưa có ảnh nằm dọc đường tới chỗ bạn muốn đến.</div>
+  <label>Về đâu</label><div class="chip">${ds.map((x,i)=>`<button data-v="denDay" data-i="${i}" aria-pressed="${x.t===d.t}">${esc(x.t)}</button>`).join('')}</div>
+  <label for="timO">Chỗ khác</label><div class="dong"><input id="timO" placeholder="Nhập địa chỉ hoặc toạ độ" enterkeyhint="search"><button data-v="tim">Tìm</button></div><button class="chu" data-v="luuCho">Lưu chỗ đang đứng làm điểm về</button><div id="kq"></div>
+  <label>Được trễ thêm tối đa</label><div class="chip">${[15,30,45,60,90].map(t=>`<button data-v="them" data-t="${t}" aria-pressed="${them===t}">${t} phút</button>`).join('')}</div>
+  <div class="mo" style="margin-top:6px">Đã tính cả thời gian đứng chụp.</div>
+  <button class="day" style="margin-top:12px" data-v="caNhom" aria-pressed="${caNhom}">${caNhom?'Đang gồm cả cửa hàng của hai người kia':'Chỉ cửa hàng của '+esc(xem)}</button>
+  <button class="chinh day to" data-v="batVe">Bắt đầu về ${esc(d.t)}</button></section>`}
+function veDanhSach(C){
+  let h='';for(const d of[1,2,3]){const N=C.filter(s=>s.d===d),q=[...new Set(N.map(s=>s.q))];
+    for(const t of q){const L=N.filter(s=>s.q===t),dong2=DS.stores.filter(s=>s.x&&s.w===xem&&s.q===t);
+      h+=`<h3>${esc(t)}<span>Ngày ${d} · ${L.filter(s=>xong(s.id)).length}/${L.length}</span></h3><ul class="ds">${L.map(s=>dong(s.id)).join('')}${dong2.map(s=>`<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">Google Maps báo đã đóng, ghé xem nếu tiện</span></span>${soAnh(s.id)?`<em class="co">${soAnh(s.id)} ảnh</em>`:''}</button></li>`).join('')}</ul>`}}
+  return h}
+function veVao(loi=''){
+  $('dau').classList.add('an');
+  $('than').innerHTML=`<section class="the" style="margin-top:15vh"><h1 style="font-size:24px">Chụp listing</h1>`+(DS?`<p>Bạn là ai? Ảnh sẽ ghi tên bạn.</p>${DS.people.map(p=>`<button class="day" style="margin-top:8px;font-size:18px" data-v="laToi" data-p="${p}">${p}</button>`).join('')}`
+  :`<label for="ma">Mã vào app</label><input id="ma" autocapitalize="off" autocomplete="off" spellcheck="false"><div class="mo" role="alert" style="color:var(--brand);margin:8px 0">${loi}</div><button class="chinh day" data-v="vao">Vào</button>`)+'</section>';
+}
+
+/* ---------- mở danh sách bằng mã ---------- */
+async function moKhoa(ma){
+  ma=ma.toLowerCase().replace(/[^a-z0-9]/g,'');let buf;
+  try{const r=await fetch('ds.bin');if(!r.ok)throw 0;buf=await r.arrayBuffer()}catch{throw new Error('Chưa tải được danh sách. Kiểm tra mạng rồi thử lại.')}
+  try{const e=new TextEncoder(),k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:buf.slice(0,16),iterations:200000,hash:'SHA-256'},await crypto.subtle.importKey('raw',e.encode(ma),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['decrypt']);
+    DS=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.slice(16,28)},k,buf.slice(28))))}
+  catch{throw new Error('Mã không đúng. Xem lại link được gửi.')}
+  nho.set('ma',ma);nho.set('ds',DS);
+}
+
+/* ---------- chụp ---------- */
+async function thuNho(f){
+  const url=URL.createObjectURL(f);
+  try{const im=new Image();im.src=url;await im.decode();const W=im.naturalWidth,H=im.naturalHeight;
+    const ve=m=>{const k=Math.min(1,m/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c};
+    const c=ve(3200),b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));c.width=c.height=0;if(!b)throw 0;
+    return{buf:await b.arrayBuffer(),m:'image/jpeg',th:ve(480).toDataURL('image/jpeg',.7)};
+  }catch{return{buf:await f.arrayBuffer(),m:f.type||'image/jpeg',th:''}}finally{URL.revokeObjectURL(url)}
+}
+let chupCho=null;
+async function nhanAnh(e){
+  const id=chupCho||mo,fs=[...e.target.files];e.target.value='';
+  for(const f of fs){const a=await thuNho(f),v={u:crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),k:'anh',id,ai:toi,l:f.lastModified||Date.now(),m:a.m,th:a.th};
+    await giuTep(v.u,a.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui()}
+}
+$('may').onchange=$('kho').onchange=nhanAnh;
+
+/* ---------- bấm ---------- */
+const V={
+  async vao(){try{await moKhoa($('ma').value);batDau()}catch(e){veVao(e.message)}},
+  laToi(b){toi=xem=b.dataset.p;nho.set('toi',toi);nho.set('xem',xem);datMo(null);$('hop').close();batDau()},
+  che(b){che=b.dataset.k;if(che==='di'&&ve){che='ve'}ve_();scrollTo({top:0})},
+  chup(){chupCho=mo;$('may').click()},chon(){chupCho=mo;$('kho').click()},
+  tiep(){nho.set('chonTay',0);tiep()},
+  mo(b){datMo(+b.dataset.id);nho.set('chonTay',1);che=ve?'ve':'di';ve_();scrollTo({top:0})},
+  hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
+  layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
+  ly(){moLy=!moLy;ve_()},
+  ghiLy(b){ghiLy(b.dataset.r)},boLy(){ghiLy('')},
+  guiLai(){lan=0;gui()},
+  tatNhac(){tatNhac=true;nho.set('tatNhac',homNay());ve_()},
+  them(b){them=+b.dataset.t;nho.set('them',them);ve_()},
+  caNhom(){caNhom=!caNhom;nho.set('caNhom',caNhom);ve_()},
+  denDay(b){const g=[DS.ve[toi],...(nho.get('diemDen')||[])];datDen(g[+b.dataset.i])},
+  kq(b){datDen(KQ[+b.dataset.i],1)},
+  async luuCho(){await layGps(true);if(!gps)return $('kq').textContent='Chưa bắt được GPS.';datDen({t:'Chỗ đã lưu '+new Date().toLocaleDateString('vi-VN',{day:'numeric',month:'numeric'}),l:gps.l},1)},
+  tim:timCho,
+  batVe(){const d=veDen||DS.ve[toi];layGps(true).then(()=>{ve={...d,han:Date.now()+(phut(km(dangO(),d.l))+them)*60000,d:homNay()};nho.set('ve',ve);datMo(goiY().nen||null);ve_();scrollTo({top:0})})},
+  tatVe(){ve=null;nho.set('ve',null);che='di';tiep()},
+  nguoi(){$('hop').innerHTML=`<h2>Xem phần của ai</h2>${DS.people.map(p=>{const c=cua(p),x=c.filter(s=>xong(s.id)).length;return `<button class="day" style="margin-top:8px;display:block;text-align:left" data-v="xemP" data-p="${p}">${p} · xong ${x}/${c.length}<span class="thanh" style="display:block"><i style="width:${x/c.length*100}%"></i></span></button>`}).join('')}
+    <label for="gv">Nhắc đường về lúc</label><select id="gv">${[15,16,17,18,19,20].map(g=>`<option ${g===gioVe?'selected':''} value="${g}">${g}h</option>`).join('')}</select>
+    <label>Máy này ghi tên ${esc(toi)}</label><div class="chip">${DS.people.filter(p=>p!==toi).map(p=>`<button data-v="laToi" data-p="${p}">Đổi sang ${p}</button>`).join('')}</div><button class="toi day" style="margin-top:16px" data-v="dong">Đóng</button>`;
+    $('gv').onchange=e=>{gioVe=+e.target.value;nho.set('gioVe',gioVe);tatNhac=false;nho.set('tatNhac','')};$('hop').showModal();dongBo()},
+  xemP(b){xem=b.dataset.p;nho.set('xem',xem);quanDo=null;datMo(null);$('hop').close();ve_()},
+  dong(){$('hop').close();ve_()},
+  xemAnh(b){const v=Q.find(x=>x.u===b.dataset.u);$('hop').innerHTML=`${v.th?`<img src="${v.th}" alt="Ảnh đã chụp">`:'<p>Không xem trước được ảnh này.</p>'}<div class="hai"><button data-v="xoaAnh" data-u="${v.u}">Xoá ảnh</button><button class="toi" data-v="dong">Giữ lại</button></div><div class="mo" id="xl" role="alert"></div>`;$('hop').showModal()},
+  async xoaAnh(b){const v=Q.find(x=>x.u===b.dataset.u);b.disabled=true;
+    if(v.xong)try{ghiSt(v.id,(await goi({a:'xoa',id:v.id,u:v.u})).s)}catch(e){b.disabled=false;return $('xl').textContent='Chưa xoá được: '+e.message}
+    await boViec(v.u);$('hop').close();ve_()}
+};
+async function ghiLy(r){for(const v of Q.filter(x=>x.id===mo&&x.k==='bo'))await boViec(v.u);const v={u:'bo'+Date.now(),k:'bo',id:mo,r,ai:toi};Q.push(v);try{await giuViec(v)}catch{}moLy=false;ve_();gui()}
+let KQ=[];
+async function timCho(){
+  const q=$('timO').value.trim();if(!q)return;const m=q.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);
+  if(m)return datDen({t:q,l:[+m[1],+m[2]]},1);
+  $('kq').textContent='Đang tìm…';
+  try{KQ=(await goi({a:'tim',q},20000)).kq;$('kq').innerHTML=KQ.length?`<ul class="ds">${KQ.map((k,i)=>`<li><button data-v="kq" data-i="${i}">${esc(k.t)}</button></li>`).join('')}</ul>`:'Không thấy địa chỉ này. Thử ghi thêm phường, quận.'}
+  catch(e){$('kq').textContent='Chưa tìm được: '+e.message}
+}
+function datDen(d,luu){veDen=d;nho.set('veDen',d);if(luu){const g=(nho.get('diemDen')||[]).filter(x=>x.t!==d.t);nho.set('diemDen',[d,...g].slice(0,4))}ve_()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b&&V[b.dataset.v])V[b.dataset.v](b)});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ma')V.vao();if(e.key==='Enter'&&e.target.id==='timO')timCho()});
+
+/* ---------- khởi động ---------- */
+function batDau(){
+  if(!DS||!toi)return veVao();
+  S=Object.fromEntries(DS.stores.map(s=>[s.id,s]));
+  const v=nho.get('ve');if(v&&v.d===homNay()&&!ve){ve=v;che='ve'}
+  if(!DS.people.includes(xem))xem=toi;
+  layGps().then(()=>{if(!mo)datMo(goiY().nen);ve_()});ve_();batGps();dongBo();gui();
+}
+addEventListener('online',()=>{lan=0;gui();dongBo()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return tatGps();if(DS&&toi){batGps();lan=0;gui();dongBo()}});
+setInterval(()=>{if(!document.hidden&&DS&&toi){dongBo();veNhe()}},120000);
+(async()=>{
+  await moDb();if(db)try{Q=await kho('viec','readonly',o=>o.getAll())}catch{}
+  navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+  const m=location.hash.match(/ma=([\w-]+)/);
+  const ma=m?m[1]:nho.get('ma');
+  if(ma&&(!DS||navigator.onLine))try{await moKhoa(ma)}catch(e){if(!DS)return veVao(e.message)}
+  batDau();
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>
