@@ -133,12 +133,16 @@ function chiaAnh(a,cua,ai){
 }
 /** Tên file của Timemark: 20261229_113326_48_Hoa_Su__.jpeg */
 const tenTm=t=>/^20\d{6}_\d{6}_\S*[a-z]\S*\.jpe?g$/i.test(t)||/timemark/i.test(t);
-/** Nhìn dấu trong ảnh: thanh vàng đứng cạnh giờ (góc trái dưới) và chữ vàng Timemark (góc phải dưới). d: RGBA */
+/** Nhìn dấu trong ảnh: thanh vàng đứng cạnh giờ (góc trái dưới) và chữ Timemark (góc phải dưới). d: RGBA */
 function dauTm(d,W,H){
   const V=(x,y)=>{const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];return r>215&&g>150&&g<215&&b<110&&r-g>25};
   const m=Math.min(W,H);let n=0,x0=W,x1=0,y0=H,y1=0;
   for(let y=H-Math.round(m*.1);y<H;y++)for(let x=W-Math.round(m*.18);x<W;x++)if(V(x,y)){n++;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
   if(n<m*m*.00012)return false;
+  // chữ "Time" vàng gọn trong một ô nhỏ, ngay bên phải là chữ "mark" trắng: đủ để chắc, kể cả mẫu dấu có thanh màu khác
+  const w=x1-x0+1,h=y1-y0+1;
+  if(w>m*.04&&w<m*.1&&h>m*.012&&h<m*.04&&w>h*1.7){let t=0,c=0;for(let y=y0;y<=y1;y++)for(let x=x1+2;x<Math.min(W,x1+2+w*.85);x++){const i=(y*W+x)*4;c++;if(d[i]>215&&d[i+1]>215&&d[i+2]>215)t++}
+    if(c&&t/c>.12&&t/c<.7)return true}
   let thanh=false;
   for(let x=Math.round(m*.08);x<m*.45&&!thanh;x++){let k=0,ho=0;for(let y=Math.round(H-m*.45);y<H-2;y++){if(V(x,y)){k++;ho=0}else if(++ho>2)k=0;
     if(k>m*.055){let r=0;for(let q=x;q<W&&V(q,y-3);q++)r++;for(let q=x-1;q>=0&&V(q,y-3);q--)r++;if(r<m*.014){thanh=true;break}}}}
