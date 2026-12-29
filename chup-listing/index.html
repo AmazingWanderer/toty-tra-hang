@@ -165,7 +165,6 @@ const chuaLam=w=>cua(w).filter(s=>!xong(s.id)&&!hoan.s.includes(s.id));
 const GG=new Map();let tyLe=1,keHoach=null;      // tyLe: thời gian Google / thời gian app ước tính, tự chỉnh dần
 /** Nhờ Google xếp lại các điểm trong ds (đi từ bd, kết thúc ở den). Chưa có câu trả lời thì gửi hỏi ngầm và trả null. */
 function hoiGg(bd,ds,den,cho){
-  if(!ds.length)return null;
   const L=ds.slice(0,23),tap=L.map(x=>x.i).sort((a,b)=>a-b).join()+'>'+den.map(x=>x.toFixed(3)).join();
   let o=GG.get(tap);
   if(o&&o.kq&&chim(o.bd,bd)<.3&&Date.now()-o.luc<18e5)return o.kq;
@@ -179,11 +178,11 @@ function hoiGg(bd,ds,den,cho){
   return null;
 }
 /** Kế hoạch cho phần còn lại: xong quận này rồi tới quận kia, trong quận thì theo thứ tự ngắn nhất của Google */
-function lapKeHoach(bd,pool,ve_ve,quan){
-  const r=xep(bd,gom(pool),ve_ve,quan);let n=1;while(n<r.length&&r[n].q===r[0].q)n++;
-  const khoi=r.slice(0,n),sau=r.slice(n),g=hoiGg(bd,khoi,sau.length?sau[0].l:ve_ve),ds=(g?g.ds:khoi).concat(sau);
+function lapKeHoach(bd,pool,quan){
+  const r=xep(bd,gom(pool),null,quan);let n=1;while(n<r.length&&r[n].q===r[0].q)n++;      // không tính đường về nhà, để đi từ gần ra xa
+  const khoi=r.slice(0,n),sau=r.slice(n),cuoi=sau.length?null:khoi.pop(),g=hoiGg(bd,khoi,(cuoi||sau[0]).l),ds=(g?g.ds:khoi).concat(cuoi||[],sau);
   let c=bd,kmT=0,ph=0;
-  ds.forEach((x,i)=>{const G=g&&i<=g.n&&(i<g.n||i===n&&g.n===n)?g.chang[i]:null,d=km(c,x.l);kmT+=G?G[0]:d;ph+=(G?G[1]:phut(d)*tyLe)+x.p;c=x.l});
+  ds.forEach((x,i)=>{const G=g&&(i<g.n||i===g.n&&g.n===khoi.length)?g.chang[i]:null,d=km(c,x.l);kmT+=G?G[0]:d;ph+=(G?G[1]:phut(d)*tyLe)+x.p;c=x.l});
   return{ds,g:!!g,km:kmT,ph,dau:g?g.chang[0]:null,bd};
 }
 /** Đoạn đường tới một cửa hàng: lấy của Google nếu có */
@@ -194,12 +193,19 @@ function goiY(){
   if(ve){const t=tinhVe(),d=t.ds.flatMap(x=>x.s);keHoach=null;return{nen:d[0],khac:d.slice(1),ve:1}}
   if(mo&&S[mo]&&xong(mo)){quanDo=S[mo].q;nho.set('quan',quanDo)}   // vừa xong chỗ này thì làm nốt quận này trước
   let ds=chuaLam(xem);
-  if(!ds.length)return{nen:null,khac:[]};
+  if(!ds.length){keHoach=null;return{nen:null,khac:[]}}
   const cungCho=ds.filter(s=>km(bd,diem(s))<.15).sort((a,b)=>km(bd,diem(a))-km(bd,diem(b)))[0];
-  const ngay=Math.min(...ds.map(s=>s.d));
-  if(quanDo&&!ds.some(s=>s.q===quanDo))quanDo=null;
+  const xa=L=>Math.min(Infinity,...L.map(s=>km(bd,diem(s)))),ganToi=xa(ds);
+  if(quanDo&&(!ds.some(s=>s.q===quanDo)||xa(ds.filter(s=>s.q===quanDo))>ganToi+4))quanDo=null;      // đã đi khỏi quận đang dở thì thôi
+  // Đứng xa phần của mình mà quanh đây còn tiệm của người khác thì đề xuất tiệm quanh đây
+  if(ganToi>4){const quanh=DS.people.flatMap(chuaLam).filter(s=>km(bd,diem(s))<=3.5);
+    if(quanh.length){keHoach=lapKeHoach(bd,quanh,null);keHoach.quanh=1;
+      const nhaCu=mo&&S[mo]&&S[mo].i&&xong(mo)?quanh.find(s=>s.i===S[mo].i):null,sat=quanh.map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1]);
+      const nen=nhaCu?nhaCu.id:sat[0][1]<.15?sat[0][0]:keHoach.ds[0].s[0],cuaToi=ds.map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0][0];
+      return{nen,khac:[...sat.map(x=>x[0]).filter(i=>i!==nen).slice(0,3),cuaToi]}}}
+  const ngay=ds.map(s=>[s.d,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0][0];                            // ngày có tiệm gần chỗ đang đứng nhất
   const pool=ds.filter(s=>s.d===(quanDo?ds.find(x=>x.q===quanDo).d:ngay));
-  keHoach=lapKeHoach(bd,pool,(veDen||DS.ve[xem]).l,quanDo);
+  keHoach=lapKeHoach(bd,pool,quanDo);
   const cungNha=mo&&S[mo]&&S[mo].i&&xong(mo)?ds.find(s=>s.i===S[mo].i):null;   // còn tiệm chung toà nhà thì làm nốt đã
   const nen=cungNha?cungNha.id:cungCho?cungCho.id:keHoach.ds[0].s[0];
   const khac=ds.filter(s=>s.id!==nen).map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1]).slice(0,4).map(x=>x[0]);
@@ -235,9 +241,11 @@ function veNhe(){
   if(henVe||che==='ds'||che==='tm'||(che==='ve'&&!ve))return;
   henVe=setTimeout(()=>{henVe=0;if(nhan||$('hop').open)return veNhe();lucVe=Date.now();ve_()},Math.max(50,5000-(Date.now()-lucVe)));
 }
+/** Có GPS thì chọn lại điểm, trừ khi điểm này do mình tự bấm chọn hoặc đang trên đường tới (trong 90 phút) */
+function chonLai(){if(gps&&!ve&&(!mo||!S[mo]||(!xong(mo)&&Date.now()-(nho.get('chonTay')||0)>54e5)))datMo(goiY().nen)}
 function batGps(){
   if(!navigator.geolocation||theoDoi!==null)return;
-  theoDoi=navigator.geolocation.watchPosition(p=>{const cu=gps;nhanGps(p);if(!cu&&mo&&!xong(mo)&&!nho.get('chonTay'))datMo(goiY().nen);if(!cu||km(cu.l,gps.l)>.02)veNhe()},e=>{const c=gpsLoi;loiGps(e);if(c!==gpsLoi)veNhe()},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  theoDoi=navigator.geolocation.watchPosition(p=>{const cu=gps;nhanGps(p);if(!cu)chonLai();if(!cu||km(cu.l,gps.l)>.02)veNhe()},e=>{const c=gpsLoi;loiGps(e);if(c!==gpsLoi)veNhe()},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
 }
 function tatGps(){if(theoDoi!==null){navigator.geolocation.clearWatch(theoDoi);theoDoi=null}}
 
@@ -261,7 +269,7 @@ function theCuaHang(id){
   ${khac>0?`<div class="mo" style="margin-top:10px">Trên Drive đã có ${khac} ảnh${may.length?' khác':''} (${esc(st.b)} chụp)</div>`:''}
   ${n&&gps&&d>.7?`<div class="ghi">Bạn đang cách cửa hàng này ${fkm(d)}. Kiểm tra lại ảnh đã đúng cửa hàng chưa.</div>`:''}
   ${n||x?`<div class="hai" style="margin-top:14px"><button data-v="chup">Chụp thêm</button><button data-v="chon">Chọn ảnh có sẵn</button></div>`
-  :`<button class="chinh day to" data-v="chup">Chụp ảnh</button><div class="hai"><a class="nut toi" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a><button data-v="chon">Chọn ảnh có sẵn</button></div>`}
+  :`<button class="chinh day to" data-v="chup">Chụp ảnh</button><div class="hai"><a class="nut toi" target="_blank" rel="noopener" data-v="dangDi" href="${chiDuong(s.g)}">Mở Google Maps</a><button data-v="chon">Chọn ảnh có sẵn</button></div>`}
   <div class="dong" style="flex-wrap:wrap;margin-top:6px">${n||x?`<a class="chu nut" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a>`:`<button class="chu" data-v="ly">Không chụp được</button><button class="chu" data-v="hoan">Để sau</button>`}
   ${s.p?`<a class="chu nut" href="tel:${s.p}">Gọi</a>`:''}${st.f?`<a class="chu nut" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${st.f}">Mở folder</a>`:''}</div>
   ${moLy&&!n?`<div class="chip">${['Đóng cửa','Không cho chụp','Không có hàng','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
@@ -302,7 +310,7 @@ function veDi(){
   if(gps&&!xong(mo)&&km(gps.l,diem(S[mo]))>.3){const o=DS.stores.filter(s=>!s.x&&!xong(s.id)&&km(gps.l,diem(s))<.15).sort((a,b)=>km(gps.l,diem(a))-km(gps.l,diem(b)))[0];
     if(o)h+=`<div class="tin"><b>Bạn đang ở ngay ${esc(o.t)}</b>, chỗ này chưa có ảnh.<br><button data-v="mo" data-id="${o.id}">Chụp chỗ này</button></div>`}
   if(!ve&&keHoach&&r.nen){const c=keHoach.ds.reduce((a,x)=>a+x.s.length,0);
-    h+=`<div class="tin" id="mucTieu"><b>Còn ${c} cửa hàng của ngày này</b><br>${keHoach.km<10?keHoach.km.toFixed(1).replace('.',','):Math.round(keHoach.km)} km, chụp xong khoảng ${gio(keHoach.ph)}${keHoach.g?', thứ tự ngắn nhất theo Google Maps':' (app ước tính)'}</div>`}
+    h+=`<div class="tin" id="mucTieu"><b>${keHoach.quanh?`Quanh bạn còn ${c} cửa hàng, gồm phần của người khác`:`Còn ${c} cửa hàng của ngày này`}</b><br>${keHoach.km<10?keHoach.km.toFixed(1).replace('.',','):Math.round(keHoach.km)} km, chụp xong khoảng ${gio(keHoach.ph)}${keHoach.g?', thứ tự ngắn nhất theo Google Maps':' (app ước tính)'}</div>`}
   h+=(xong(mo)?theKeTiep(r.nen):'')+theCuaHang(mo);
   const k=[r.nen,...r.khac].filter(i=>i&&i!==mo&&!xong(i)&&!(xong(mo)&&i===r.nen)).slice(0,ve?9:4);
   if(k.length)h+=`<h3>${ve?'Tiếp theo trên đường về':'Hoặc đi chỗ gần khác'}</h3><ul class="ds">${k.map((i,j)=>dong(i,ve?j+(xong(mo)?2:1):0)).join('')}</ul>`;
@@ -314,7 +322,7 @@ function theKeTiep(id){
   if(!id)return ve?'':`<section class="the"><h2>${hoan.s.some(i=>S[i].w===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':'Xong hết phần của '+esc(xem)}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</section>`;
   const s=S[id],[d,dp,gg]=doan(id);
   return `<section class="the" style="border:2px solid var(--brand)" aria-label="Điểm kế tiếp"><div class="cach">Đi tiếp tới đây</div><h2>${esc(s.t)}</h2>
-  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
+  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${d<.05?'<button class="chinh day to" data-v="tiep">Tiếp</button>':`<a class="nut chinh day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
 function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
 function veChonVe(){
@@ -382,8 +390,9 @@ async function thuNho(f,dau){
   }catch{return{buf:await f.arrayBuffer(),m:f.type||'image/jpeg',th:''}}finally{URL.revokeObjectURL(url)}
 }
 let chupCho=null;
+const giuCho=()=>{chupCho=mo;nho.set('chonTay',Date.now())};      // đang chụp thì không được tự đổi sang cửa hàng khác
 async function nhanAnh(e){
-  const id=chupCho||mo,fs=[...e.target.files],chup=e.target.id==='may';e.target.value='';if(!fs.length)return;
+  const id=chupCho||mo,fs=[...e.target.files],chup=e.target.id==='may';e.target.value='';if(!fs.length)return;if(mo!==id)datMo(id);
   if(chup)await layGps(true);                 // chỉ ảnh vừa chụp mới có dấu; ảnh có sẵn không biết chụp ở đâu nên để nguyên
   const g=chup&&gps&&Date.now()-gps.t<60000?[...gps.l,gps.r||0]:null,s=S[id];
   for(const f of fs){const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi,ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
@@ -396,10 +405,11 @@ const V={
   async vao(){try{await moKhoa($('ma').value);batDau()}catch(e){veVao(e.message)}},
   laToi(b){toi=xem=tmAi=b.dataset.p;nho.set('toi',toi);nho.set('xem',xem);datMo(null);$('hop').close();batDau()},
   che(b){che=b.dataset.k;if(che==='di'&&ve){che='ve'}ve_();scrollTo({top:0})},
-  chup(){chupCho=mo;$('may').click()},chon(){chupCho=mo;$('kho').click()},
+  chup(){giuCho();$('may').click()},chon(){giuCho();$('kho').click()},
   tiep(){nho.set('chonTay',0);tiep()},
-  di(b){const id=+b.dataset.id;setTimeout(()=>{if(mo&&xong(mo)){quanDo=S[mo].q;nho.set('quan',quanDo)}datMo(id);nho.set('chonTay',1);ve_();scrollTo({top:0})},300)},
-  mo(b){datMo(+b.dataset.id);nho.set('chonTay',1);che=ve?'ve':'di';ve_();scrollTo({top:0})},
+  dangDi(){nho.set('chonTay',Date.now())},
+  di(b){const id=+b.dataset.id;setTimeout(()=>{if(mo&&xong(mo)){quanDo=S[mo].q;nho.set('quan',quanDo)}datMo(id);nho.set('chonTay',Date.now());ve_();scrollTo({top:0})},300)},
+  mo(b){datMo(+b.dataset.id);nho.set('chonTay',Date.now());che=ve?'ve':'di';ve_();scrollTo({top:0})},
   hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
   layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
   ly(){moLy=!moLy;ve_()},
@@ -444,10 +454,10 @@ function batDau(){
   S=Object.fromEntries(DS.stores.map(s=>[s.id,s]));
   const v=nho.get('ve');if(v&&v.d===homNay()&&!ve){ve=v;che='ve'}
   if(!DS.people.includes(xem))xem=toi;
-  layGps().then(()=>{if(!mo)datMo(goiY().nen);ve_()});ve_();batGps();dongBo();gui();
+  layGps().then(()=>{chonLai();if(!mo)datMo(goiY().nen);ve_()});ve_();batGps();dongBo();gui();
 }
 addEventListener('online',()=>{lan=0;gui();dongBo()});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)return tatGps();if(DS&&toi){batGps();lan=0;gui();dongBo()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return tatGps();if(DS&&toi){batGps();lan=0;gui();dongBo();if(che==='di')layGps(true).then(()=>{chonLai();veNhe()})}});
 
 /* ---------- chia ảnh Timemark ---------- */
 let TM=[],tmAi=toi,tmBan='',tmDang=false;
