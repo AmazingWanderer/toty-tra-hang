@@ -18,7 +18,7 @@ if(!/iPhone|iPad|iPod/.test(navigator.userAgent))document.write('<link rel="mani
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
-button,input,select{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
 button,a.nut{min-height:48px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:10px 14px;font-weight:600;cursor:pointer;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:8px;text-align:center}
 button:active,a.nut:active{background:#f0efee}
 :focus-visible{outline:3px solid #2563eb;outline-offset:2px}
@@ -62,7 +62,7 @@ h3 span{font-weight:500;color:var(--mute)}
 .ds .so{flex:none;width:28px;height:28px;border-radius:50%;background:var(--dark);color:#fff;font-size:14px;display:grid;place-items:center}
 .ds .giua{flex:1;min-width:0}
 label{display:block;font-weight:600;margin:14px 0 6px}
-input,select{width:100%;min-height:48px;border:1px solid #d6d3d1;border-radius:10px;padding:10px 12px;background:#fff}
+input,select,textarea{width:100%;min-height:48px;border:1px solid #d6d3d1;border-radius:10px;padding:10px 12px;background:#fff}
 dialog{border:0;border-radius:14px;padding:18px;width:min(92vw,480px);max-height:86vh;overflow:auto;color:var(--ink)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog img{width:100%;border-radius:10px}
@@ -70,6 +70,7 @@ dialog img{width:100%;border-radius:10px}
 #bdKhung{max-width:560px;margin:0 auto;padding:0 12px}#bd{height:calc(100vh - 360px);height:calc(100dvh - 360px);min-height:340px;border-radius:12px;border:1px solid var(--line);z-index:0;background:#e7e5e4}
 .chuGiai{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;margin:10px 2px}.chuGiai i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .leaflet-popup-content{margin:12px;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}.leaflet-popup-content button{width:100%;margin-top:8px;text-align:left;justify-content:space-between;font-size:15px}.leaflet-container a.leaflet-popup-close-button{width:32px;height:32px;font-size:22px;line-height:30px}
+.hg[aria-pressed=true]{background:var(--warnbg);border-color:#d97706;color:var(--warn)}
 .tmx{display:grid;grid-template-columns:130px 1fr;gap:12px}.tmx img{width:130px;height:130px;object-fit:cover;border-radius:8px}.tmx select{margin-top:8px}
 .td{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px;font-size:13px}
 .td p{margin:0 0 4px;display:flex;justify-content:space-between;gap:6px;white-space:nowrap}.td b{font-variant-numeric:tabular-nums}
@@ -132,12 +133,12 @@ async function gui(){
     if(!Q.includes(v))continue;
     try{
       let r;const s=S[v.id];
-      if(v.k==='bo')r=await goi({a:'bo',id:v.id,r:v.r,ai:v.ai});
+      if(v.k==='bo'||v.k==='note')r=await goi({a:v.k,id:v.id,r:v.r,ai:v.ai});
       else{const buf=await layTep(v.u);if(!buf){await boViec(v.u);continue}
         r=await goi({a:'anh',id:v.id,u:v.u,c:s.c,t:s.f||s.t,ai:v.ai,l:v.l,m:v.m,g:v.g,z:v.z,d:await b64(buf)})}
       ghiSt(v.id,r.s);lan=0;
-      if(!Q.includes(v)){if(v.k!=='bo')goi({a:'xoa',id:v.id,u:v.u}).then(r=>{ghiSt(v.id,r.s);ve_()}).catch(()=>{})}
-      else if(v.k==='bo')await boViec(v.u);else{v.xong=1;await giuViec(v);await boTep(v.u)}
+      if(!Q.includes(v)){if(v.k==='anh')goi({a:'xoa',id:v.id,u:v.u}).then(r=>{ghiSt(v.id,r.s);ve_()}).catch(()=>{})}
+      else if(v.k!=='anh')await boViec(v.u);else{v.xong=1;await giuViec(v);await boTep(v.u)}
       ve_();
     }catch(e){loiGui=e.message;hong++;if(e.mang)break}
   }
@@ -158,7 +159,8 @@ async function taoFolder(){        // cửa hàng nào chưa có folder thì nh�
 }
 
 /* ---------- trạng thái cửa hàng ---------- */
-const anhMay=id=>Q.filter(x=>x.id===id&&x.k!=='bo');
+const anhMay=id=>Q.filter(x=>x.id===id&&x.k==='anh');
+const ghiChu=id=>{const v=Q.filter(x=>x.id===id&&x.k==='note').pop();return v?(v.r?{r:v.r,b:v.ai}:null):(ST[id]||{}).g};
 const soAnh=id=>{const s=ST[id]||{},u=s.u||[];return(s.n||0)+anhMay(id).filter(x=>!u.includes(x.u)&&!x.xong).length};
 const lyDo=id=>{const v=Q.filter(x=>x.id===id&&x.k==='bo').pop();return v?(v.r?{r:v.r,b:v.ai}:null):(ST[id]||{}).x};
 const xong=id=>soAnh(id)>0||!!lyDo(id);
@@ -270,17 +272,19 @@ function theCuaHang(id){
   <h2>${esc(s.t)}</h2>
   <div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}
   ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
-  ${x?`<div class="ghi">Không chụp được: ${esc(x.r)} (${esc(x.b)}) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
+  ${x?`<div class="ghi">${/hàng$/.test(x.r)?`<b>${esc(x.r)}</b>`:'Không chụp được: '+esc(x.r)} (${esc(x.b)} ghi) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
   ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?(v.z?'Timemark':'Đã lưu'):'Chờ gửi'}</span></button>`).join('')}</div>`:''}
   ${khac>0?`<div class="mo" style="margin-top:10px">Trên Drive đã có ${khac} ảnh${may.length?' khác':''} (${esc(st.b)} chụp)</div>`:''}
   ${n&&gps&&d>.7?`<div class="ghi">Bạn đang cách cửa hàng này ${fkm(d)}. Kiểm tra lại ảnh đã đúng cửa hàng chưa.</div>`:''}
   ${n||x?`<button class="chinh day to" data-v="chup">${n?`Chụp thêm (đã có ${n} ảnh)`:'Chụp ảnh'}</button><button class="day" style="margin-top:8px" data-v="chon">Chọn nhiều ảnh có sẵn</button>`
   :`<button class="chinh day to" data-v="chup">Chụp ảnh</button><div class="hai"><a class="nut toi" target="_blank" rel="noopener" data-v="dangDi" href="${chiDuong(s.g)}">Mở Google Maps</a><button data-v="chon">Chọn ảnh có sẵn</button></div>`}
+  <div class="hai" role="group" aria-label="Tình trạng hàng">${['Hết hàng','Không có hàng'].map(r=>`<button data-v="hang" data-r="${r}" aria-pressed="${!!x&&x.r===r}" class="hg">${r}</button>`).join('')}</div>
+  <label for="ghiChu">Ghi chú${(g=>g&&g.b!==toi?` <span class="mo">(${esc(g.b)} ghi)</span>`:'')(ghiChu(id))}</label><textarea id="ghiChu" rows="2" maxlength="300" data-id="${id}" placeholder="Ví dụ: còn 2 hộp, hẹn thứ Năm có hàng">${esc((ghiChu(id)||{}).r||'')}</textarea><div class="mo" id="daGhi" role="status"></div>
   <div class="dong" style="flex-wrap:wrap;margin-top:6px">${n||x?`<a class="chu nut" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a>`:`<button class="chu" data-v="ly">Không chụp được</button><button class="chu" data-v="hoan">Để sau</button>`}
   ${s.p?`<a class="chu nut" href="tel:${s.p}">Gọi</a>`:''}${st.f?`<a class="chu nut" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${st.f}">Mở folder</a>`:''}</div>
-  ${moLy&&!n?`<div class="chip">${['Đóng cửa','Không cho chụp','Không có hàng','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
+  ${moLy&&!n?`<div class="chip">${['Đóng cửa','Không cho chụp','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
   </section>`}
-const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${s.w!==xem?' · phần của '+esc(s.w):''}</span></span>${n?`<em class="co">${n} ảnh</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
+const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${s.w!==xem?' · phần của '+esc(s.w):''}</span></span>${n?`<em class="co">${n} ảnh${x?`<br><span style="color:var(--warn)">${esc(x.r)}</span>`:''}</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
 /** Thanh tiến độ: xanh là đã có ảnh, cam là không chụp được */
 const dem_=L=>{const a=L.filter(s=>soAnh(s.id)).length,x=L.filter(s=>!soAnh(s.id)&&lyDo(s.id)).length;return{a,x,n:L.length}};
 const vach=(L,ten)=>{const d=dem_(L);return `<div class="vach" role="progressbar" aria-label="${esc(ten)}" aria-valuemin="0" aria-valuemax="${d.n}" aria-valuenow="${d.a+d.x}"><i style="width:${d.a/d.n*100}%"></i><i style="width:${d.x/d.n*100}%"></i></div>`};
@@ -289,7 +293,9 @@ function veTienDo(C){
   const o=(ten,L)=>{const k=dem_(L);return `<div><p><span>${ten}</span><b>${k.a+k.x}/${k.n}</b></p>${vach(L,ten)}</div>`};
   $('td').innerHTML=o('Ngày '+d+(xem===toi?'':' của '+esc(xem)),C.filter(s=>s.d===d))+o('Cả nhóm',DS.stores.filter(s=>!s.x));
 }
+let choVe=false;
 function ve_(){
+  if(document.activeElement&&document.activeElement.id==='ghiChu'){choVe=true;return}     // đang gõ ghi chú thì đừng vẽ lại, gõ xong mới vẽ
   if(!DS||!toi)return veVao();
   $('dau').classList.remove('an');
   const C=cua(xem),X=C.filter(s=>xong(s.id)).length;
@@ -346,7 +352,7 @@ const MAU={do:'#dc2626',xanh:'#16a34a',cam:'#d97706'};
 const dsBd=()=>DS.stores.filter(s=>!s.x&&(loc==='nhom'||s.w===loc));
 function veBdDau(){const d=dem_(dsBd());
   return `<div class="chip" style="margin-top:0">${[['nhom','Cả nhóm'],...DS.people.map(p=>[p,p])].map(([k,t])=>`<button data-v="bdLoc" data-k="${k}" aria-pressed="${loc===k}">${t}</button>`).join('')}</div>
-  <div class="chuGiai"><span><i style="background:${MAU.do}"></i>Chưa chụp ${d.n-d.a-d.x}</span><span><i style="background:${MAU.xanh}"></i>Đã chụp ${d.a}</span>${d.x?`<span><i style="background:${MAU.cam}"></i>Không chụp được ${d.x}</span>`:''}</div>
+  <div class="chuGiai"><span><i style="background:${MAU.do}"></i>Chưa chụp ${d.n-d.a-d.x}</span><span><i style="background:${MAU.xanh}"></i>Đã chụp ${d.a}</span>${d.x?`<span><i style="background:${MAU.cam}"></i>Hết hàng, không chụp được ${d.x}</span>`:''}</div>
   <div class="hai" style="margin:0 0 10px"><button data-v="bdToi">Chỗ tôi đứng</button><button data-v="bdHet">Xem tất cả</button></div>`}
 function veBanDo(){
   if(typeof L==='undefined')return;
@@ -363,9 +369,11 @@ function veBanDo(){
   if(gps){if(!toiO){vongO=L.circle(gps.l,{radius:gps.r||20,stroke:false,fillColor:'#2563eb',fillOpacity:.15,interactive:false}).addTo(BD);toiO=L.circleMarker(gps.l,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1,interactive:false}).addTo(BD)}else{toiO.setLatLng(gps.l);vongO.setLatLng(gps.l).setRadius(gps.r||20)}toiO.bringToFront()}
   if(moi)gps?BD.setView(gps.l,14):V.bdHet();
 }
-function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||s.w===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(s.w)} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh':x?'Không chụp được: '+esc(x.r):'Chưa chụp'}</b><button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
+function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||s.w===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);const g=ghiChu(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(s.w)} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh'+(x?', '+esc(x.r).toLowerCase():''):x?esc(x.r):'Chưa chụp'}</b>${g?`<br>Ghi chú: ${esc(g.r)}`:''}<button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
 function veDanhSach(C){
-  let h='';for(const d of[1,2,3]){const N=C.filter(s=>s.d===d),q=[...new Set(N.map(s=>s.q))];
+  const ly=DS.stores.filter(s=>lyDo(s.id)||ghiChu(s.id));
+  let h=ly.length?`<h3>Hết hàng, không chụp được, có ghi chú<span>Cả nhóm · ${ly.length}</span></h3><ul class="ds">${ly.map(s=>{const x=lyDo(s.id),g=ghiChu(s.id),n=soAnh(s.id);return `<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)} · ${esc((x||g).b)} ghi${n?' · '+n+' ảnh':''}</span>${g?`<span class="mo" style="color:var(--ink)">${esc(g.r)}</span>`:''}</span>${x?`<em style="color:var(--warn);font-weight:700">${esc(x.r)}</em>`:''}</button></li>`}).join('')}</ul>`:'';
+  for(const d of[1,2,3]){const N=C.filter(s=>s.d===d),q=[...new Set(N.map(s=>s.q))];
     for(const t of q){const L=N.filter(s=>s.q===t),dong2=DS.stores.filter(s=>s.x&&s.w===xem&&s.q===t);
       h+=`<h3>${esc(t)}<span>Ngày ${d} · ${L.filter(s=>xong(s.id)).length}/${L.length}</span></h3>${vach(L,t)}<ul class="ds">${L.map(s=>dong(s.id)).join('')}${dong2.map(s=>`<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">Google Maps báo đã đóng, ghé xem nếu tiện</span></span>${soAnh(s.id)?`<em class="co">${soAnh(s.id)} ảnh</em>`:''}</button></li>`).join('')}</ul>`}}
   return h}
@@ -461,7 +469,7 @@ const V={
   hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
   layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
   ly(){moLy=!moLy;ve_()},
-  ghiLy(b){ghiLy(b.dataset.r)},boLy(){ghiLy('')},
+  ghiLy(b){ghiLy(b.dataset.r)},hang(b){const x=lyDo(mo);nho.set('chonTay',Date.now());ghiLy(x&&x.r===b.dataset.r?'':b.dataset.r)},boLy(){ghiLy('')},
   guiLai(){lan=0;gui()},
   bdLoc(b){loc=b.dataset.k;ve_()},bdToi(){layGps(true).then(()=>{ve_();gps&&BD?BD.setView(gps.l,15):0})},bdHet(){const l=Object.values(lopDiem).map(m=>m.getLatLng());if(BD&&l.length)BD.fitBounds(L.latLngBounds(l),{padding:[24,24]})},
   tatNhac(){tatNhac=true;nho.set('tatNhac',homNay());ve_()},
@@ -484,6 +492,14 @@ const V={
     if(v.xong)try{ghiSt(v.id,(await goi({a:'xoa',id:v.id,u:v.u})).s)}catch(e){b.disabled=false;return $('xl').textContent='Chưa xoá được: '+e.message}
     await boViec(v.u);$('hop').close();ve_()}
 };
+async function luuGhiChu(o){
+  const id=+o.dataset.id,r=o.value.trim();if(r===((ghiChu(id)||{}).r||''))return;
+  for(const v of Q.filter(x=>x.id===id&&x.k==='note'))await boViec(v.u);
+  const v={u:'note'+Date.now(),k:'note',id,r,ai:toi};Q.push(v);try{await giuViec(v)}catch{}
+  const e=$('daGhi');if(e)e.textContent=r?'Đã ghi':'Đã xoá ghi chú';gui();
+}
+document.addEventListener('focusout',e=>{if(e.target.id==='ghiChu'){luuGhiChu(e.target);setTimeout(()=>{if(choVe&&!(document.activeElement&&document.activeElement.id==='ghiChu')){choVe=false;ve_()}},600)}});
+document.addEventListener('visibilitychange',()=>{const o=$('ghiChu');if(document.hidden&&o)luuGhiChu(o)});
 async function ghiLy(r){for(const v of Q.filter(x=>x.id===mo&&x.k==='bo'))await boViec(v.u);const v={u:'bo'+Date.now(),k:'bo',id:mo,r,ai:toi};Q.push(v);try{await giuViec(v)}catch{}moLy=false;ve_();gui()}
 let KQ=[];
 async function timCho(){
