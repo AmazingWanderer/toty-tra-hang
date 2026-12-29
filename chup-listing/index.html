@@ -68,6 +68,12 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 dialog img{width:100%;border-radius:10px}
 .thanh{height:6px;border-radius:3px;background:#e7e5e4;margin-top:6px;overflow:hidden}.thanh i{display:block;height:100%;background:var(--ok)}
 .tmx{display:grid;grid-template-columns:130px 1fr;gap:12px}.tmx img{width:130px;height:130px;object-fit:cover;border-radius:8px}.tmx select{margin-top:8px}
+.td{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px;font-size:13px}
+.td p{margin:0 0 4px;display:flex;justify-content:space-between;gap:6px;white-space:nowrap}.td b{font-variant-numeric:tabular-nums}
+.vach{display:flex;height:8px;border-radius:4px;overflow:hidden;background:rgba(255,255,255,.2)}
+.vach i{height:100%;background:#22c55e;transition:width .4s}.vach i+i{background:#f59e0b}
+main .vach{background:#e7e5e4;margin:0 4px 8px}main .vach i{background:var(--ok)}main .vach i+i{background:#d97706}
+@media(prefers-reduced-motion:reduce){.vach i{transition:none}}
 .an{display:none!important}
 </style>
 </head>
@@ -75,6 +81,7 @@ dialog img{width:100%;border-radius:10px}
 <header id="dau" class="an"><div>
   <div class="dong"><h1>Chụp listing</h1><button id="nguoi" data-v="nguoi"></button></div>
   <div class="che" id="che"></div>
+  <div class="td" id="td"></div>
 </div></header>
 <main id="than"></main>
 <dialog id="hop"></dialog>
@@ -260,6 +267,14 @@ function theCuaHang(id){
   ${moLy&&!n?`<div class="chip">${['Đóng cửa','Không cho chụp','Không có hàng','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
   </section>`}
 const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${s.w!==xem?' · phần của '+esc(s.w):''}</span></span>${n?`<em class="co">${n} ảnh</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
+/** Thanh tiến độ: xanh là đã có ảnh, cam là không chụp được */
+const dem_=L=>{const a=L.filter(s=>soAnh(s.id)).length,x=L.filter(s=>!soAnh(s.id)&&lyDo(s.id)).length;return{a,x,n:L.length}};
+const vach=(L,ten)=>{const d=dem_(L);return `<div class="vach" role="progressbar" aria-label="${esc(ten)}" aria-valuemin="0" aria-valuemax="${d.n}" aria-valuenow="${d.a+d.x}"><i style="width:${d.a/d.n*100}%"></i><i style="width:${d.x/d.n*100}%"></i></div>`};
+function veTienDo(C){
+  const con=C.filter(s=>!xong(s.id)),d=mo&&S[mo]&&S[mo].w===xem&&!S[mo].x?S[mo].d:con.length?Math.min(...con.map(s=>s.d)):3;
+  const o=(ten,L)=>{const k=dem_(L);return `<div><p><span>${ten}</span><b>${k.a+k.x}/${k.n}</b></p>${vach(L,ten)}</div>`};
+  $('td').innerHTML=o('Ngày '+d+(xem===toi?'':' của '+esc(xem)),C.filter(s=>s.d===d))+o('Cả nhóm',DS.stores.filter(s=>!s.x));
+}
 function ve_(){
   if(!DS||!toi)return veVao();
   $('dau').classList.remove('an');
@@ -272,7 +287,7 @@ function ve_(){
   if(gpsLoi&&che!=='ds'&&che!=='tm')h+=`<div class="tin cho">${gpsLoi}</div>`;
   if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh vẫn ghi tên ${esc(toi)}.</div>`;
   if(che==='tm')h+=veTm();else if(che==='ds')h+='<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi();
-  $('than').innerHTML=h;veTin();
+  $('than').innerHTML=h;veTin();veTienDo(C);
 }
 function veDi(){
   let h='';
@@ -314,7 +329,7 @@ function veChonVe(){
 function veDanhSach(C){
   let h='';for(const d of[1,2,3]){const N=C.filter(s=>s.d===d),q=[...new Set(N.map(s=>s.q))];
     for(const t of q){const L=N.filter(s=>s.q===t),dong2=DS.stores.filter(s=>s.x&&s.w===xem&&s.q===t);
-      h+=`<h3>${esc(t)}<span>Ngày ${d} · ${L.filter(s=>xong(s.id)).length}/${L.length}</span></h3><ul class="ds">${L.map(s=>dong(s.id)).join('')}${dong2.map(s=>`<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">Google Maps báo đã đóng, ghé xem nếu tiện</span></span>${soAnh(s.id)?`<em class="co">${soAnh(s.id)} ảnh</em>`:''}</button></li>`).join('')}</ul>`}}
+      h+=`<h3>${esc(t)}<span>Ngày ${d} · ${L.filter(s=>xong(s.id)).length}/${L.length}</span></h3>${vach(L,t)}<ul class="ds">${L.map(s=>dong(s.id)).join('')}${dong2.map(s=>`<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">Google Maps báo đã đóng, ghé xem nếu tiện</span></span>${soAnh(s.id)?`<em class="co">${soAnh(s.id)} ảnh</em>`:''}</button></li>`).join('')}</ul>`}}
   return h}
 function veVao(loi=''){
   $('dau').classList.add('an');
@@ -385,7 +400,7 @@ const V={
   tim:timCho,
   batVe(){const d=veDen||DS.ve[toi];layGps(true).then(()=>{ve={...d,han:Date.now()+(phut(km(dangO(),d.l))+them)*60000,d:homNay()};nho.set('ve',ve);datMo(goiY().nen||null);ve_();scrollTo({top:0})})},
   tatVe(){ve=null;nho.set('ve',null);che='di';tiep()},
-  nguoi(){$('hop').innerHTML=`<h2>Xem phần của ai</h2>${DS.people.map(p=>{const c=cua(p),x=c.filter(s=>xong(s.id)).length;return `<button class="day" style="margin-top:8px;display:block;text-align:left" data-v="xemP" data-p="${p}">${p} · xong ${x}/${c.length}<span class="thanh" style="display:block"><i style="width:${x/c.length*100}%"></i></span></button>`}).join('')}
+  nguoi(){$('hop').innerHTML=`<h2>Xem phần của ai</h2>${DS.people.map(p=>{const c=cua(p),x=c.filter(s=>xong(s.id)).length;return `<button class="day" style="margin-top:8px;display:block;text-align:left" data-v="xemP" data-p="${p}">${p} · xong ${x}/${c.length} (${Math.round(x/c.length*100)}%)<span class="thanh" style="display:block"><i style="width:${x/c.length*100}%"></i></span></button>`}).join('')}
     <label for="gv">Nhắc đường về lúc</label><select id="gv">${[15,16,17,18,19,20].map(g=>`<option ${g===gioVe?'selected':''} value="${g}">${g}h</option>`).join('')}</select>
     <label>Máy này ghi tên ${esc(toi)}</label><div class="chip">${DS.people.filter(p=>p!==toi).map(p=>`<button data-v="laToi" data-p="${p}">Đổi sang ${p}</button>`).join('')}</div><button class="toi day" style="margin-top:16px" data-v="dong">Đóng</button>`;
     $('gv').onchange=e=>{gioVe=+e.target.value;nho.set('gioVe',gioVe);tatNhac=false;nho.set('tatNhac','')};$('hop').showModal();dongBo()},
