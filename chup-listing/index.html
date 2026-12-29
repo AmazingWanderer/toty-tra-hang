@@ -510,6 +510,19 @@ async function timCho(){
   catch(e){$('kq').textContent='Chưa tìm được: '+e.message}
 }
 function datDen(d,luu){veDen=d;nho.set('veDen',d);if(luu){const g=(nho.get('diemDen')||[]).filter(x=>x.t!==d.t);nho.set('diemDen',[d,...g].slice(0,4))}ve_()}
+/* iPhone: gọi thẳng app Google Maps. Link web hay bị iPhone mở thành trang web rồi đẩy ra App Store.
+   Sau vài giây vẫn đứng ở đây (máy chưa cài Google Maps, hoặc trình duyệt trong Zalo chặn) thì hiện cách khác. */
+const laIphone=/iPhone|iPad|iPod/.test(navigator.userAgent);let hanMaps=0;
+const moApp=u=>{location.href=u};
+const tatMaps=()=>{clearTimeout(hanMaps);$('khongMo')?.remove()};
+document.addEventListener('click',e=>{
+  if(e.target.closest('#khongMo')){setTimeout(tatMaps,300);return}
+  const l=e.target.closest('a[href^="https://www.google.com/maps/"]');if(!l||!laIphone)return;
+  e.preventDefault();tatMaps();const u=l.href,den=new URL(u).searchParams.get('destination');
+  hanMaps=setTimeout(()=>{if(document.hidden)return;
+    document.body.insertAdjacentHTML('beforeend',`<div id="khongMo" style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:3000;background:#fff;border:1px solid #d6d3d1;border-radius:14px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.25)"><b>Google Maps không mở?</b><div class="mo" style="margin:4px 0 10px">Máy chưa cài Google Maps, hoặc đang mở app trong Zalo. Dùng tạm Bản đồ của iPhone cũng được.</div><a class="nut toi day" href="https://maps.apple.com/?daddr=${encodeURIComponent(den)}&amp;dirflg=d">Mở Bản đồ của iPhone</a><button class="chu day" style="margin-top:6px">Đóng</button></div>`)},3000);
+  moApp('comgooglemapsurl://'+u.slice(8))});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)tatMaps()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b&&V[b.dataset.v])V[b.dataset.v](b)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ma')V.vao();if(e.key==='Enter'&&e.target.id==='timO')timCho()});
 
