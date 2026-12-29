@@ -348,18 +348,32 @@ async function moKhoa(ma){
 }
 
 /* ---------- chụp ---------- */
-/** In dấu giờ, cửa hàng, GPS vào góc dưới trái ảnh */
+/** In dấu lên ảnh: bên trái là giờ, ngày, cửa hàng, GPS; bên phải là logo TOTY và mã ảnh */
+const LOGO=new Image();LOGO.src='logo-toty.png';
+const maAnh=u=>u.replace(/[^a-z0-9]/gi,'').slice(0,10).toUpperCase();
 function dongDau(c,D){
-  const x=c.getContext('2d'),W=c.width,H=c.height,u=Math.min(W,H)/52,le=u*.9,rong=Math.min(W*.8,u*32);
-  const chu=(s,co,dam)=>{x.font=`${dam?700:500} ${co}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;const r=[];let d='';for(const w of s.split(' ')){const t=d?d+' '+w:w;if(d&&x.measureText(t).width>rong-le*2){r.push(d);d=w}else d=t}r.push(d);return r};
-  const t=new Date(D.l),p=n=>String(n).padStart(2,'0');
-  const K=[[`${p(t.getHours())}:${p(t.getMinutes())}`,u*2.4,1],[`${['Chủ nhật','Thứ hai','Thứ ba','Thứ tư','Thứ năm','Thứ sáu','Thứ bảy'][t.getDay()]}, ${p(t.getDate())}/${p(t.getMonth()+1)}/${t.getFullYear()}`,u*1.05,0],
-    [D.t,u*1.25,1],[D.a,u*.95,0],[D.g?`GPS ${D.g[0].toFixed(6)}, ${D.g[1].toFixed(6)} (sai số ${Math.round(D.g[2])} m)`:'Không bắt được GPS lúc chụp',u*.95,0],[`Người chụp: ${D.ai}`,u*.95,0]];
-  const dg=K.flatMap(([s,co,dam])=>chu(s,co,dam).map(s=>[s,co,dam])),cao=dg.reduce((a,d)=>a+d[1]*1.32,0)+le*1.2;
-  x.fillStyle='rgba(17,24,39,.55)';x.fillRect(0,H-cao,rong,cao);x.fillStyle='#dc2626';x.fillRect(0,H-cao,u*.28,cao);
-  x.fillStyle='#fff';x.textBaseline='top';let y=H-cao+le*.6;for(const[s,co,dam]of dg){x.font=`${dam?700:500} ${co}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;x.fillText(s,le,y);y+=co*1.32}
+  const x=c.getContext('2d'),W=c.width,H=c.height,u=Math.min(W,H)/40,le=u*1.3,F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  const chu=(co,dam)=>x.font=`${dam} ${co}px ${F}`,t=new Date(D.l),p=n=>String(n).padStart(2,'0');
+  // khối bên phải
+  const lw=u*8,lh=LOGO.naturalWidth?lw*LOGO.naturalHeight/LOGO.naturalWidth:0,phai=u*10.6;
+  // khối bên trái
+  const rong=W-le*2-phai-u,xuong=(s,co,dam)=>{chu(co,dam);const r=[];let d='';for(const w of s.split(' ')){const v=d?d+' '+w:w;if(d&&x.measureText(v).width>rong){r.push(d);d=w}else d=v}r.push(d);return r.map(s=>[s,co,dam])};
+  const dg=[...xuong(D.t,u*1.35,700),...xuong(D.a,u*1.05,500),...xuong(D.g?`${D.g[0].toFixed(6)}°N, ${D.g[1].toFixed(6)}°E (±${Math.round(D.g[2])} m)`:'Không bắt được GPS lúc chụp',u*1.05,500),...xuong('Người chụp: '+D.ai,u*1.05,500)];
+  const caoGio=u*4.6,cao=caoGio+u*.7+dg.reduce((a,d)=>a+d[1]*1.36,0),y0=H-le-cao;
+  const n=x.createLinearGradient(0,y0-u*3,0,H);n.addColorStop(0,'rgba(0,0,0,0)');n.addColorStop(.3,'rgba(0,0,0,.34)');n.addColorStop(1,'rgba(0,0,0,.6)');x.fillStyle=n;x.fillRect(0,y0-u*3,W,H);
+  x.textBaseline='alphabetic';x.fillStyle='#fff';x.shadowColor='rgba(0,0,0,.65)';x.shadowBlur=u*.35;x.shadowOffsetY=u*.06;
+  const gio=`${p(t.getHours())}:${p(t.getMinutes())}`;chu(u*5,700);x.fillText(gio,le,y0+u*3.9);const xg=le+x.measureText(gio).width+u*.8;
+  chu(u*1.35,600);x.fillText(`${p(t.getDate())}/${p(t.getMonth()+1)}/${t.getFullYear()}`,xg+u*1,y0+u*1.75);x.fillText(['Chủ nhật','Thứ hai','Thứ ba','Thứ tư','Thứ năm','Thứ sáu','Thứ bảy'][t.getDay()],xg+u*1,y0+u*3.65);
+  let y=y0+caoGio+u*.7;for(const[s,co,dam]of dg){chu(co,dam);x.fillText(s,le,y+co);y+=co*1.36}
+  // góc phải
+  const xp=W-le-phai,hh=lh+u*1.1;let yp=H-le-u*3.1-hh;
+  x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0;['#0a63c2','#6cc52f','#ff9500','#ff0046'].forEach((m,i)=>{x.fillStyle=m;x.fillRect(xg,y0+u*.45+i*u*.86,u*.26,u*.86)});
+  if(lh){x.fillStyle='rgba(255,255,255,.94)';x.beginPath();x.roundRect?x.roundRect(xp,yp,phai,hh,u*.6):x.rect(xp,yp,phai,hh);x.fill();x.drawImage(LOGO,xp+(phai-lw)/2,yp+u*.55,lw,lh)}
+  x.fillStyle='#fff';x.textAlign='center';x.shadowColor='rgba(0,0,0,.65)';x.shadowBlur=u*.35;chu(u*1.15,700);x.fillText('Đảm bảo bởi TOTY',xp+phai/2,H-le-u*1.55);chu(u*.92,500);x.fillText('Mã ảnh '+D.ma,xp+phai/2,H-le-u*.1);
+  x.textAlign='start';x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0;
 }
 async function thuNho(f,dau){
+  if(dau&&!LOGO.complete)await LOGO.decode().catch(()=>{});
   const url=URL.createObjectURL(f);
   try{const im=new Image();im.src=url;await im.decode();const W=im.naturalWidth,H=im.naturalHeight;
     const ve=m=>{const k=Math.min(1,m/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);if(dau)dongDau(c,dau);return c};
@@ -372,7 +386,7 @@ async function nhanAnh(e){
   const id=chupCho||mo,fs=[...e.target.files],chup=e.target.id==='may';e.target.value='';if(!fs.length)return;
   if(chup)await layGps(true);                 // chỉ ảnh vừa chụp mới có dấu; ảnh có sẵn không biết chụp ở đâu nên để nguyên
   const g=chup&&gps&&Date.now()-gps.t<60000?[...gps.l,gps.r||0]:null,s=S[id];
-  for(const f of fs){const luc=chup?Date.now():f.lastModified||Date.now(),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi}:null),v={g:g||undefined,u:crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
+  for(const f of fs){const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi,ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
     await giuTep(v.u,a.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui()}
 }
 $('may').onchange=$('kho').onchange=nhanAnh;
