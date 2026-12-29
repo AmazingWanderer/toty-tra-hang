@@ -303,7 +303,7 @@ function theKeTiep(id){
   ${d<.05?'<button class="chinh day to" data-v="tiep">Tiếp</button>':`<a class="nut chinh day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
 function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
 function veChonVe(){
-  const d=veDen||DS.ve[toi],g=nho.get('diemDen')||[],ds=[DS.ve[toi],...g];
+  const d=veDen||DS.ve[toi],g=nho.get('diemDen')||[],ds=[DS.ve[toi],...((DS.veThem||{})[toi]||[]),...g];
   return `<section class="the"><h2>Đường về</h2><div class="mo">App chỉ chọn cửa hàng chưa có ảnh nằm dọc đường tới chỗ bạn muốn đến.</div>
   <label>Về đâu</label><div class="chip">${ds.map((x,i)=>`<button data-v="denDay" data-i="${i}" aria-pressed="${x.t===d.t}">${esc(x.t)}</button>`).join('')}</div>
   <label for="timO">Chỗ khác</label><div class="dong"><input id="timO" placeholder="Nhập địa chỉ hoặc toạ độ" enterkeyhint="search"><button data-v="tim">Tìm</button></div><button class="chu" data-v="luuCho">Lưu chỗ đang đứng làm điểm về</button><div id="kq"></div>
@@ -379,7 +379,7 @@ const V={
   tatNhac(){tatNhac=true;nho.set('tatNhac',homNay());ve_()},
   them(b){them=+b.dataset.t;nho.set('them',them);ve_()},
   caNhom(){caNhom=!caNhom;nho.set('caNhom',caNhom);ve_()},
-  denDay(b){const g=[DS.ve[toi],...(nho.get('diemDen')||[])];datDen(g[+b.dataset.i])},
+  denDay(b){const g=[DS.ve[toi],...((DS.veThem||{})[toi]||[]),...(nho.get('diemDen')||[])];datDen(g[+b.dataset.i])},
   kq(b){datDen(KQ[+b.dataset.i],1)},
   async luuCho(){await layGps(true);if(!gps)return $('kq').textContent='Chưa bắt được GPS.';datDen({t:'Chỗ đã lưu '+new Date().toLocaleDateString('vi-VN',{day:'numeric',month:'numeric'}),l:gps.l},1)},
   tim:timCho,
