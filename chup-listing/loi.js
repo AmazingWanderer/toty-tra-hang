@@ -131,4 +131,17 @@ function chiaAnh(a,cua,ai){
   if(G.length&&G[0].p<=5&&(G.length===1||G[1].p-G[0].p>=2))return{id:G[0].id,chac:true,vi:'theo giờ chụp, ảnh không có GPS',gan};
   return{id:G.length?G[0].id:null,chac:false,vi:a.t?'Ảnh không có GPS':'Ảnh không có GPS và giờ chụp',gan};
 }
-if(typeof module!=='undefined')module.exports={km,phut,xep,duongVe,dai,docExif,gioTuTen,chiaAnh};
+/** Tên file của Timemark: 20261229_113326_48_Hoa_Su__.jpeg */
+const tenTm=t=>/^20\d{6}_\d{6}_\S*[a-z]\S*\.jpe?g$/i.test(t)||/timemark/i.test(t);
+/** Nhìn dấu trong ảnh: thanh vàng đứng cạnh giờ (góc trái dưới) và chữ vàng Timemark (góc phải dưới). d: RGBA */
+function dauTm(d,W,H){
+  const V=(x,y)=>{const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];return r>215&&g>150&&g<215&&b<110&&r-g>25};
+  const m=Math.min(W,H);let n=0,x0=W,x1=0,y0=H,y1=0;
+  for(let y=H-Math.round(m*.1);y<H;y++)for(let x=W-Math.round(m*.18);x<W;x++)if(V(x,y)){n++;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+  if(n<m*m*.00012)return false;
+  let thanh=false;
+  for(let x=Math.round(m*.08);x<m*.45&&!thanh;x++){let k=0,ho=0;for(let y=Math.round(H-m*.45);y<H-2;y++){if(V(x,y)){k++;ho=0}else if(++ho>2)k=0;
+    if(k>m*.055){let r=0;for(let q=x;q<W&&V(q,y-3);q++)r++;for(let q=x-1;q>=0&&V(q,y-3);q--)r++;if(r<m*.014){thanh=true;break}}}}
+  return thanh;
+}
+if(typeof module!=='undefined')module.exports={tenTm,dauTm,km,phut,xep,duongVe,dai,docExif,gioTuTen,chiaAnh};

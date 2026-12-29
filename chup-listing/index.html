@@ -134,7 +134,7 @@ async function gui(){
       let r;const s=S[v.id];
       if(v.k==='bo')r=await goi({a:'bo',id:v.id,r:v.r,ai:v.ai});
       else{const buf=await layTep(v.u);if(!buf){await boViec(v.u);continue}
-        r=await goi({a:'anh',id:v.id,u:v.u,c:s.c,t:s.f||s.t,ai:v.ai,l:v.l,m:v.m,g:v.g,d:await b64(buf)})}
+        r=await goi({a:'anh',id:v.id,u:v.u,c:s.c,t:s.f||s.t,ai:v.ai,l:v.l,m:v.m,g:v.g,z:v.z,d:await b64(buf)})}
       ghiSt(v.id,r.s);lan=0;
       if(!Q.includes(v)){if(v.k!=='bo')goi({a:'xoa',id:v.id,u:v.u}).then(r=>{ghiSt(v.id,r.s);ve_()}).catch(()=>{})}
       else if(v.k==='bo')await boViec(v.u);else{v.xong=1;await giuViec(v);await boTep(v.u)}
@@ -271,7 +271,7 @@ function theCuaHang(id){
   <div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}
   ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${x?`<div class="ghi">Không chụp được: ${esc(x.r)} (${esc(x.b)}) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
-  ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?'Đã lưu':'Chờ gửi'}</span></button>`).join('')}</div>`:''}
+  ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?(v.z?'Timemark':'Đã lưu'):'Chờ gửi'}</span></button>`).join('')}</div>`:''}
   ${khac>0?`<div class="mo" style="margin-top:10px">Trên Drive đã có ${khac} ảnh${may.length?' khác':''} (${esc(st.b)} chụp)</div>`:''}
   ${n&&gps&&d>.7?`<div class="ghi">Bạn đang cách cửa hàng này ${fkm(d)}. Kiểm tra lại ảnh đã đúng cửa hàng chưa.</div>`:''}
   ${n||x?`<button class="chinh day to" data-v="chup">${n?`Chụp thêm (đã có ${n} ảnh)`:'Chụp ảnh'}</button><button class="day" style="margin-top:8px" data-v="chon">Chọn nhiều ảnh có sẵn</button>`
@@ -421,12 +421,30 @@ async function thuNho(f,dau){
 }
 let chupCho=null;
 const giuCho=()=>{chupCho=mo;nho.set('chonTay',Date.now())};      // đang chụp thì không được tự đổi sang cửa hàng khác
+/** Đọc ảnh có sẵn, nếu là ảnh Timemark thì trả thông tin, không thì null */
+async function docTm(f){
+  try{const buf=await f.arrayBuffer(),x=docExif(buf),ten=tenTm(f.name);let th='',dau=false;
+    const url=URL.createObjectURL(f);try{const im=new Image();im.src=url;await im.decode();const ve=m=>{const k=Math.min(1,m/Math.min(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const o=c.getContext('2d');o.drawImage(im,0,0,c.width,c.height);return[c,o]};
+      const[c,o]=ve(1000);dau=dauTm(o.getImageData(0,0,c.width,c.height).data,c.width,c.height);if(ten||dau)th=ve(400)[0].toDataURL('image/jpeg',.7)}finally{URL.revokeObjectURL(url)}
+    if(!ten&&!dau)return null;
+    const t0=x.t||gioTuTen(f.name),h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].slice(0,10).map(x=>x.toString(16).padStart(2,'0')).join('');
+    return{buf,g:x.g,t:t0||f.lastModified||Date.now(),chacGio:!!t0,th,u:'tm'+h,m:MIME[(f.name.split('.').pop()||'').toLowerCase()]||f.type||'image/jpeg'};
+  }catch{return null}
+}
 async function nhanAnh(e){
-  const id=chupCho||mo,fs=[...e.target.files],chup=e.target.id==='may';e.target.value='';if(!fs.length)return;if(mo!==id)datMo(id);
+  let trung=0;const id=chupCho||mo,fs=[...e.target.files],chup=e.target.id==='may';e.target.value='';if(!fs.length)return;if(mo!==id)datMo(id);
   if(chup)await layGps(true);                 // chỉ ảnh vừa chụp mới có dấu; ảnh có sẵn không biết chụp ở đâu nên để nguyên
   const g=chup&&gps&&Date.now()-gps.t<60000?[...gps.l,gps.r||0]:null,s=S[id];
-  for(const f of fs){const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi,ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
+  const hoi={};
+  for(const f of fs){
+    if(!chup){const T=await docTm(f);if(T){       // ảnh Timemark: giữ nguyên bản gốc, ghi đúng giờ chụp, thêm lại lần nữa không bị trùng
+      let id2=id;const k=T.chacGio?chiaAnh({g:T.g,t:T.t},cuaTm(),toi):null;
+      if(k&&k.chac&&k.id!==id){if(!(k.id in hoi))hoi[k.id]=confirm(`Ảnh Timemark này chụp lúc ${gioAnh(T.t)}, khớp với lúc bạn ở ${S[k.id].t}.\n\nBấm OK để bỏ vào ${S[k.id].t}, Huỷ để giữ ở ${s.t}.`);if(hoi[k.id])id2=k.id}
+      if(Q.some(x=>x.u===T.u)||DS.stores.some(x=>((ST[x.id]||{}).u||[]).includes(T.u))){trung++;continue}
+      const v={u:T.u,k:'anh',z:'tm',id:id2,ai:toi,l:T.t,m:T.m,th:T.th,g:T.g||undefined};await giuTep(v.u,T.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui();continue}}
+    const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi,ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
     await giuTep(v.u,a.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui()}
+  if(trung){const e=$('tin');if(e){e.className='tin cho';e.textContent=trung+' ảnh Timemark này đã lưu rồi, app không lưu thêm lần nữa.'}}
 }
 $('may').onchange=$('kho').onchange=nhanAnh;
 
