@@ -274,7 +274,7 @@ function theCuaHang(id){
   ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?'Đã lưu':'Chờ gửi'}</span></button>`).join('')}</div>`:''}
   ${khac>0?`<div class="mo" style="margin-top:10px">Trên Drive đã có ${khac} ảnh${may.length?' khác':''} (${esc(st.b)} chụp)</div>`:''}
   ${n&&gps&&d>.7?`<div class="ghi">Bạn đang cách cửa hàng này ${fkm(d)}. Kiểm tra lại ảnh đã đúng cửa hàng chưa.</div>`:''}
-  ${n||x?`<div class="hai" style="margin-top:14px"><button data-v="chup">Chụp thêm</button><button data-v="chon">Chọn ảnh có sẵn</button></div>`
+  ${n||x?`<button class="chinh day to" data-v="chup">${n?`Chụp thêm (đã có ${n} ảnh)`:'Chụp ảnh'}</button><button class="day" style="margin-top:8px" data-v="chon">Chọn nhiều ảnh có sẵn</button>`
   :`<button class="chinh day to" data-v="chup">Chụp ảnh</button><div class="hai"><a class="nut toi" target="_blank" rel="noopener" data-v="dangDi" href="${chiDuong(s.g)}">Mở Google Maps</a><button data-v="chon">Chọn ảnh có sẵn</button></div>`}
   <div class="dong" style="flex-wrap:wrap;margin-top:6px">${n||x?`<a class="chu nut" target="_blank" rel="noopener" href="${chiDuong(s.g)}">Mở Google Maps</a>`:`<button class="chu" data-v="ly">Không chụp được</button><button class="chu" data-v="hoan">Để sau</button>`}
   ${s.p?`<a class="chu nut" href="tel:${s.p}">Gọi</a>`:''}${st.f?`<a class="chu nut" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${st.f}">Mở folder</a>`:''}</div>
@@ -317,7 +317,7 @@ function veDi(){
     if(o)h+=`<div class="tin"><b>Bạn đang ở ngay ${esc(o.t)}</b>, chỗ này chưa có ảnh.<br><button data-v="mo" data-id="${o.id}">Chụp chỗ này</button></div>`}
   if(!ve&&keHoach&&r.nen){const c=keHoach.ds.reduce((a,x)=>a+x.s.length,0);
     h+=`<div class="tin" id="mucTieu"><b>${keHoach.quanh?`Quanh bạn còn ${c} cửa hàng, gồm phần của người khác`:`Còn ${c} cửa hàng của ngày này`}</b><br>${keHoach.km<10?keHoach.km.toFixed(1).replace('.',','):Math.round(keHoach.km)} km, chụp xong khoảng ${gio(keHoach.ph)}${keHoach.g?', thứ tự ngắn nhất theo Google Maps':' (app ước tính)'}</div>`}
-  h+=(xong(mo)?theKeTiep(r.nen):'')+theCuaHang(mo);
+  h+=theCuaHang(mo)+(xong(mo)?theKeTiep(r.nen):'');
   const k=[r.nen,...r.khac].filter(i=>i&&i!==mo&&!xong(i)&&!(xong(mo)&&i===r.nen)).slice(0,ve?9:4);
   if(k.length)h+=`<h3>${ve?'Tiếp theo trên đường về':'Hoặc đi chỗ gần khác'}</h3><ul class="ds">${k.map((i,j)=>dong(i,ve?j+(xong(mo)?2:1):0)).join('')}</ul>`;
   if(!xong(mo)&&r.nen&&r.nen!==mo)h+='<button class="day" data-v="tiep">Tính lại từ chỗ đang đứng</button>';
@@ -327,9 +327,9 @@ function veDi(){
 function theKeTiep(id){
   if(!id)return ve?'':`<section class="the"><h2>${hoan.s.some(i=>S[i].w===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':'Xong hết phần của '+esc(xem)}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</section>`;
   const s=S[id],[d,dp,gg]=doan(id);
-  return `<section class="the" style="border:2px solid var(--brand)" aria-label="Điểm kế tiếp"><div class="cach">Đi tiếp tới đây</div><h2>${esc(s.t)}</h2>
+  return `<section class="the" style="border:2px solid var(--dark)" aria-label="Điểm kế tiếp"><div class="cach">Chụp đủ rồi thì đi tiếp tới đây</div><h2>${esc(s.t)}</h2>
   <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
-  ${d<.05?'<button class="chinh day to" data-v="tiep">Tiếp</button>':`<a class="nut chinh day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
+  ${d<.05?'<button class="toi day to" data-v="tiep">Tiếp</button>':`<a class="nut toi day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
 function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
 function veChonVe(){
   const d=veDen||DS.ve[toi],g=nho.get('diemDen')||[],ds=[DS.ve[toi],...((DS.veThem||{})[toi]||[]),...g];
