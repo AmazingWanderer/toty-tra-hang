@@ -164,7 +164,9 @@ const ghiChu=id=>{const v=Q.filter(x=>x.id===id&&x.k==='note').pop();return v?(v
 const soAnh=id=>{const s=ST[id]||{},u=s.u||[];return(s.n||0)+anhMay(id).filter(x=>!u.includes(x.u)&&!x.xong).length};
 const lyDo=id=>{const v=Q.filter(x=>x.id===id&&x.k==='bo').pop();return v?(v.r?{r:v.r,b:v.ai}:null):(ST[id]||{}).x};
 const xong=id=>soAnh(id)>0||!!lyDo(id);
-const cua=w=>DS.stores.filter(s=>s.w===w&&!s.x);
+/* tiệm chưa xong thuộc người được chia; xong rồi thì tính cho người thật sự đi, để số ở góc khớp với Kết ca */
+const cuaAi=s=>{if(!xong(s.id))return s.w;const q=Q.filter(x=>x.id===s.id&&!x.xong&&(x.k==='anh'||x.k==='bo'&&x.r)).pop();if(q)return q.ai;const v=ST[s.id]||{};return(v.n?v.b:(v.x||{}).b)||s.w};
+const cua=w=>DS.stores.filter(s=>!s.x&&cuaAi(s)===w);
 const dangO=()=>gps?gps.l:mo&&S[mo]&&soAnh(mo)?diem(S[mo]):(nho.get('cho')||DS.ve[toi].l);
 function gom(ds){const m={};for(const s of ds)(m[s.i]=m[s.i]||{i:s.i,l:DS.stops[s.i].l,p:DS.stops[s.i].p,q:s.q,s:[]}).s.push(s.id);return Object.values(m)}
 const diem=s=>s.i?DS.stops[s.i].l:s.l;
@@ -270,7 +272,7 @@ function theCuaHang(id){
   return `<section class="the" aria-label="Cửa hàng đang chọn">
   <div class="mo">${esc(s.q)} · <span class="cach">${fkm(d)}</span>${d>.05?' · khoảng '+Math.max(1,Math.round(dp))+' phút':''}</div>
   <h2>${esc(s.t)}</h2>
-  <div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}
+  <div class="mo">${esc(s.a)}</div>${cuaAi(s)!==toi?`<div class="mo">Thuộc phần của ${esc(cuaAi(s))}</div>`:''}
   ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${x?`<div class="ghi">${/hàng$/.test(x.r)?`<b>${esc(x.r)}</b>`:'Không chụp được: '+esc(x.r)} (${esc(x.b)} ghi) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
   ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?(v.z?'Timemark':'Đã lưu'):'Chờ gửi'}</span></button>`).join('')}</div>`:''}
@@ -284,12 +286,12 @@ function theCuaHang(id){
   ${s.p?`<a class="chu nut" href="tel:${s.p}">Gọi</a>`:''}${st.f?`<a class="chu nut" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/${st.f}">Mở folder</a>`:''}</div>
   ${moLy&&!n?`<div class="chip">${['Không cho chụp','Sai địa chỉ'].map(r=>`<button data-v="ghiLy" data-r="${r}">${r}</button>`).join('')}</div>`:''}
   </section>`}
-const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${s.w!==xem?' · phần của '+esc(s.w):''}</span></span>${n?`<em class="co">${n} ảnh${x?`<br><span style="color:var(--warn)">${esc(x.r)}</span>`:''}</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
+const dong=(id,so)=>{const s=S[id],n=soAnh(id),x=lyDo(id);return `<li><button data-v="mo" data-id="${id}">${so?`<b class="so">${so}</b>`:''}<span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)}${cuaAi(s)!==xem?' · phần của '+esc(cuaAi(s)):''}</span></span>${n?`<em class="co">${n} ảnh${x?`<br><span style="color:var(--warn)">${esc(x.r)}</span>`:''}</em>`:x?`<em>${esc(x.r)}</em>`:`<em>${fkm(km(dangO(),diem(s)))}</em>`}</button></li>`};
 /** Thanh tiến độ: xanh là đã có ảnh, cam là không chụp được */
 const dem_=L=>{const a=L.filter(s=>soAnh(s.id)).length,x=L.filter(s=>!soAnh(s.id)&&lyDo(s.id)).length;return{a,x,n:L.length}};
 const vach=(L,ten)=>{const d=dem_(L);return `<div class="vach" role="progressbar" aria-label="${esc(ten)}" aria-valuemin="0" aria-valuemax="${d.n}" aria-valuenow="${d.a+d.x}"><i style="width:${d.a/d.n*100}%"></i><i style="width:${d.x/d.n*100}%"></i></div>`};
 function veTienDo(C){
-  const con=C.filter(s=>!xong(s.id)),d=mo&&S[mo]&&S[mo].w===xem&&!S[mo].x?S[mo].d:con.length?Math.min(...con.map(s=>s.d)):3;
+  const con=C.filter(s=>!xong(s.id)),d=mo&&S[mo]&&cuaAi(S[mo])===xem&&!S[mo].x?S[mo].d:con.length?Math.min(...con.map(s=>s.d)):3;
   const o=(ten,L)=>{const k=dem_(L);return `<div><p><span>${ten}</span><b>${k.a+k.x}/${k.n}</b></p>${vach(L,ten)}</div>`};
   $('td').innerHTML=o('Ngày '+d+(xem===toi?'':' của '+esc(xem)),C.filter(s=>s.d===d))+o('Cả nhóm',DS.stores.filter(s=>!s.x));
 }
@@ -335,7 +337,7 @@ function theKeTiep(id){
   if(!id)return ve?'':`<section class="the"><h2>${hoan.s.some(i=>S[i].w===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':'Xong hết phần của '+esc(xem)}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</section>`;
   const s=S[id],[d,dp,gg]=doan(id);
   return `<section class="the" style="border:2px solid var(--dark)" aria-label="Điểm kế tiếp"><div class="cach">Chụp đủ rồi thì đi tiếp tới đây</div><h2>${esc(s.t)}</h2>
-  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${s.w!==toi?`<div class="mo">Thuộc phần của ${esc(s.w)}</div>`:''}${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
+  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${cuaAi(s)!==toi?`<div class="mo">Thuộc phần của ${esc(cuaAi(s))}</div>`:''}${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${d<.05?'<button class="toi day to" data-v="tiep">Tiếp</button>':`<a class="nut toi day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
 function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
 function veChonVe(){
@@ -350,7 +352,7 @@ function veChonVe(){
 /* ---------- bản đồ chung ---------- */
 let BD=null,loc='nhom',lopDiem={},toiO=null,vongO=null,dich=null;
 const MAU={do:'#dc2626',xanh:'#16a34a',cam:'#d97706'};
-const dsBd=()=>DS.stores.filter(s=>!s.x&&(loc==='nhom'||s.w===loc));
+const dsBd=()=>DS.stores.filter(s=>!s.x&&(loc==='nhom'||cuaAi(s)===loc));
 function veBdDau(){const d=dem_(dsBd());
   return `<div class="chip" style="margin-top:0">${[['nhom','Cả nhóm'],...DS.people.map(p=>[p,p])].map(([k,t])=>`<button data-v="bdLoc" data-k="${k}" aria-pressed="${loc===k}">${t}</button>`).join('')}</div>
   <div class="chuGiai"><span><i style="background:${MAU.do}"></i>Chưa chụp ${d.n-d.a-d.x}</span><span><i style="background:${MAU.xanh}"></i>Đã chụp ${d.a}</span>${d.x?`<span><i style="background:${MAU.cam}"></i>Hết hàng, đóng cửa ${d.x}</span>`:''}</div>
@@ -370,7 +372,7 @@ function veBanDo(){
   if(gps){if(!toiO){vongO=L.circle(gps.l,{radius:gps.r||20,stroke:false,fillColor:'#2563eb',fillOpacity:.15,interactive:false}).addTo(BD);toiO=L.circleMarker(gps.l,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1,interactive:false}).addTo(BD)}else{toiO.setLatLng(gps.l);vongO.setLatLng(gps.l).setRadius(gps.r||20)}toiO.bringToFront()}
   if(moi)gps?BD.setView(gps.l,14):V.bdHet();
 }
-function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||s.w===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);const g=ghiChu(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(s.w)} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh'+(x?', '+esc(x.r).toLowerCase():''):x?esc(x.r):'Chưa chụp'}</b>${g?`<br>Ghi chú: ${esc(g.r)}`:''}<button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
+function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||cuaAi(s)===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);const g=ghiChu(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(cuaAi(s))} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh'+(x?', '+esc(x.r).toLowerCase():''):x?esc(x.r):'Chưa chụp'}</b>${g?`<br>Ghi chú: ${esc(g.r)}`:''}<button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
 /* xuất tên các tiệm đã đi, mỗi người một ô để chép gửi */
 let xuatNgay='nay';
 const tenGon=s=>s.f||s.t;      // đúng tên trong sheet; tiệm trùng tên thì kèm địa chỉ như tên folder
