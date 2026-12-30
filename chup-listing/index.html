@@ -373,13 +373,7 @@ function veBanDo(){
 function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||s.w===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);const g=ghiChu(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(s.w)} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh'+(x?', '+esc(x.r).toLowerCase():''):x?esc(x.r):'Chưa chụp'}</b>${g?`<br>Ghi chú: ${esc(g.r)}`:''}<button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
 /* xuất tên các tiệm đã đi, mỗi người một ô để chép gửi */
 let xuatNgay='nay';
-function tenGon(s){
-  const chiNhanh=/^(Công Ty Tnhh Bạch Đằng Sài Gòn|Hộ Kinh Doanh Bạch Đằng)$/i.test(s.t);
-  if(chiNhanh){const m=s.a.match(/\(Nhà sách (Bạch Đằng [^)]+)\)/i);return m?m[1]:'Bạch Đằng '+s.a.split(',')[0]}
-  let t=s.t.replace(/\s*[–-]\s*(TP,?\s*)?Hồ Chí Minh$/i,'').replace(/^\(?(công ty (tnhh|cổ phần|cp)|hộ kinh doanh|cty tnhh)\s+/i,'').replace(/^nhà sách (?=bạch đằng)/i,'').replace(/^(thương mại dịch vụ|văn hóa)\s+(?=\S)/i,'').trim();
-  if(t.length<2)t=s.t;
-  const trung=DS.stores.filter(x=>x.t.toLowerCase()===s.t.toLowerCase()).length>1;
-  return trung?t+' '+s.a.split(',')[0]:t}
+const tenGon=s=>s.f||s.t;      // đúng tên trong sheet; tiệm trùng tên thì kèm địa chỉ như tên folder
 const ngayVn=t=>new Date(t*1000).toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'});
 function daDi(w){                                             // {ngày: [[giờ đầu tiên, id]]}
   const N={};
