@@ -465,7 +465,7 @@ const V={
   tiep(){nho.set('chonTay',0);tiep()},
   dangDi(){nho.set('chonTay',Date.now())},
   di(b){const id=+b.dataset.id;setTimeout(()=>{if(mo&&xong(mo)){quanDo=S[mo].q;nho.set('quan',quanDo)}datMo(id);nho.set('chonTay',Date.now());ve_();scrollTo({top:0})},300)},
-  mo(b){datMo(+b.dataset.id);nho.set('chonTay',Date.now());che=ve?'ve':'di';ve_();scrollTo({top:0})},
+  mo(b){const i=+b.dataset.id;if(hoan.s.includes(i)){hoan.s=hoan.s.filter(x=>x!==i);nho.set('hoan',hoan)}datMo(i);nho.set('chonTay',Date.now());che=ve?'ve':'di';ve_();scrollTo({top:0})},
   hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
   layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
   ly(){moLy=!moLy;ve_()},
