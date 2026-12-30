@@ -150,7 +150,7 @@ async function gui(){
 let lucDong=0,taoF=false;
 async function dongBo(){
   if(!DS||Date.now()-lucDong<20000)return;lucDong=Date.now();
-  try{ST=(await goi({a:'xem'},40000)).st;nho.set('st',ST);che==='ds'?ve_():veNhe();taoFolder()}catch{lucDong=0}
+  try{ST=(await goi({a:'xem'},40000)).st;nho.set('st',ST);che==='ds'||che==='kc'?ve_():veNhe();taoFolder()}catch{lucDong=0}
 }
 async function taoFolder(){        // cửa hàng nào chưa có folder thì nhờ máy chủ tạo sẵn
   if(taoF)return;taoF=true;
@@ -294,6 +294,7 @@ function veTienDo(C){
   $('td').innerHTML=o('Ngày '+d+(xem===toi?'':' của '+esc(xem)),C.filter(s=>s.d===d))+o('Cả nhóm',DS.stores.filter(s=>!s.x));
 }
 let choVe=false;
+const NUT_KC='<button class="day" style="margin:12px 0" data-v="ketCa"><b>Kết ca</b></button>';
 function ve_(){
   if(document.activeElement&&document.activeElement.id==='ghiChu'){choVe=true;return}     // đang gõ ghi chú thì đừng vẽ lại, gõ xong mới vẽ
   if(!DS||!toi)return veVao();
@@ -304,9 +305,9 @@ function ve_(){
   let h='';
   if(/Zalo|FBAN|FBAV|Messenger/i.test(navigator.userAgent))h+='<div class="tin cho">Đang mở trong Zalo hoặc Messenger. Bấm dấu ba chấm, chọn Mở bằng trình duyệt để GPS và máy ảnh chạy đúng.</div>';
   h+='<div id="tin" class="tin an" role="status"></div>';
-  if(gpsLoi&&che!=='ds'&&che!=='tm')h+=`<div class="tin cho">${gpsLoi}</div>`;
+  if(gpsLoi&&che!=='ds'&&che!=='tm'&&che!=='kc')h+=`<div class="tin cho">${gpsLoi}</div>`;
   if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh vẫn ghi tên ${esc(toi)}.</div>`;
-  if(che==='bd')h+=veBdDau();else if(che==='tm')h+=veTm();else if(che==='ds')h+='<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi();
+  if(che==='bd')h+=veBdDau();else if(che==='tm')h+=veTm();else if(che==='kc')h+=veXuat();else if(che==='ds')h+=NUT_KC+'<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi()+NUT_KC;
   $('than').innerHTML=h;veTin();veTienDo(C);$('bdKhung').classList.toggle('an',che!=='bd');if(che==='bd')veBanDo();
 }
 function veDi(){
@@ -370,9 +371,35 @@ function veBanDo(){
   if(moi)gps?BD.setView(gps.l,14):V.bdHet();
 }
 function bdHop(i){return `<div>${DS.stores.filter(s=>s.i===i&&!s.x&&(loc==='nhom'||s.w===loc)).map(s=>{const n=soAnh(s.id),x=lyDo(s.id);const g=ghiChu(s.id);return `<div style="margin-bottom:10px"><b>${esc(s.t)}</b><br><span class="mo">${esc(s.a)}</span><br><span class="mo">Phần của ${esc(s.w)} · </span><b style="color:${n?'#15803d':x?'#92400e':'#b91c1c'}">${n?'Đã chụp '+n+' ảnh'+(x?', '+esc(x.r).toLowerCase():''):x?esc(x.r):'Chưa chụp'}</b>${g?`<br>Ghi chú: ${esc(g.r)}`:''}<button data-v="mo" data-id="${s.id}">${n?'Xem cửa hàng này':'Chọn chỗ này'}</button></div>`}).join('')}</div>`}
+/* xuất tên các tiệm đã đi, mỗi người một ô để chép gửi */
+let xuatNgay='nay';
+function tenGon(s){
+  const chiNhanh=/^(Công Ty Tnhh Bạch Đằng Sài Gòn|Hộ Kinh Doanh Bạch Đằng)$/i.test(s.t);
+  if(chiNhanh){const m=s.a.match(/\(Nhà sách (Bạch Đằng [^)]+)\)/i);return m?m[1]:'Bạch Đằng '+s.a.split(',')[0]}
+  let t=s.t.replace(/\s*[–-]\s*(TP,?\s*)?Hồ Chí Minh$/i,'').replace(/^\(?(công ty (tnhh|cổ phần|cp)|hộ kinh doanh|cty tnhh)\s+/i,'').replace(/^nhà sách (?=bạch đằng)/i,'').replace(/^(thương mại dịch vụ|văn hóa)\s+(?=\S)/i,'').trim();
+  if(t.length<2)t=s.t;
+  const trung=DS.stores.filter(x=>x.t.toLowerCase()===s.t.toLowerCase()).length>1;
+  return trung?t+' '+s.a.split(',')[0]:t}
+const ngayVn=t=>new Date(t*1000).toLocaleDateString('en-CA',{timeZone:'Asia/Ho_Chi_Minh'});
+function daDi(w){                                             // {ngày: [[giờ đầu tiên, id]]}
+  const N={};
+  for(const s of DS.stores){const v=ST[s.id]||{};
+    const E=(v.p||[]).filter(p=>p[1]===w).map(p=>p[0]);if(v.n&&v.b===w)E.push(v.t);if(v.x&&v.x.b===w&&v.x.t)E.push(v.x.t);
+    for(const q of Q)if(q.id===s.id&&q.ai===w&&!q.xong){if(q.k==='anh')E.push(q.l/1000);else if(q.k==='bo'&&q.r)E.push(+q.u.slice(2)/1000)}   // chưa gửi kịp cũng tính
+    const dau={};for(const t of E){const d=ngayVn(t);if(!(dau[d]<=t))dau[d]=t}
+    for(const d in dau)(N[d]=N[d]||[]).push([dau[d],s.id])}
+  for(const d in N)N[d].sort((a,b)=>a[0]-b[0]);return N}
+function chuXuat(w){
+  const nay=ngayVn(Date.now()/1000),qua=ngayVn(Date.now()/1000-86400),N=daDi(w),D=Object.keys(N).filter(d=>xuatNgay==='het'||d===(xuatNgay==='nay'?nay:qua)).sort(),vn=d=>d.slice(8)+'/'+d.slice(5,7);
+  if(!D.length)return'';
+  const n=new Set(D.flatMap(d=>N[d].map(x=>x[1]))).size,ds=d=>N[d].map(x=>tenGon(S[x[1]])).join('\n');
+  return `${w.toUpperCase()} - ${D.map(vn).join(', ')} (${n} tiệm)\n\n`+(D.length===1?ds(D[0]):D.map(d=>`Ngày ${vn(d)}:\n${ds(d)}`).join('\n\n'))}
+function veXuat(){
+  return `<section class="the"><h2 style="font-size:19px">Kết ca</h2><div class="mo">Chép danh sách tiệm đã đi rồi dán vào Zalo.</div><div class="chip" role="group" aria-label="Chọn ngày">${[['nay','Hôm nay'],['qua','Hôm qua'],['het','Tất cả các ngày']].map(([k,t])=>`<button data-v="xuatNgay" data-k="${k}" aria-pressed="${xuatNgay===k}">${t}</button>`).join('')}</div>
+  ${[toi,...DS.people.filter(w=>w!==toi)].map(w=>{const t=chuXuat(w);return `<label for="xu${w}" style="display:block;margin-top:16px;font-weight:700">${esc(w)}</label>${t?`<textarea id="xu${w}" readonly rows="${Math.min(12,t.split('\n').length)}" style="font-size:16px">${esc(t)}</textarea><button class="${w===toi?'chinh':'toi'} day" style="margin-top:6px" data-v="chep" data-p="${w}">${w===toi?'Chép danh sách của tôi':'Chép danh sách của '+esc(w)}</button>`:'<div class="mo">Chưa có tiệm nào.</div>'}`}).join('')}</section>`}
 function veDanhSach(C){
   const ly=DS.stores.filter(s=>lyDo(s.id)||ghiChu(s.id));
-  let h=ly.length?`<h3>Hết hàng, đóng cửa, có ghi chú<span>Cả nhóm · ${ly.length}</span></h3><ul class="ds">${ly.map(s=>{const x=lyDo(s.id),g=ghiChu(s.id),n=soAnh(s.id);return `<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)} · ${esc((x||g).b)} ghi${n?' · '+n+' ảnh':''}</span>${g?`<span class="mo" style="color:var(--ink)">${esc(g.r)}</span>`:''}</span>${x?`<em style="color:var(--warn);font-weight:700">${esc(x.r)}</em>`:''}</button></li>`}).join('')}</ul>`:'';
+  let h=(ly.length?`<h3>Hết hàng, đóng cửa, có ghi chú<span>Cả nhóm · ${ly.length}</span></h3><ul class="ds">${ly.map(s=>{const x=lyDo(s.id),g=ghiChu(s.id),n=soAnh(s.id);return `<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">${esc(s.q)} · ${esc((x||g).b)} ghi${n?' · '+n+' ảnh':''}</span>${g?`<span class="mo" style="color:var(--ink)">${esc(g.r)}</span>`:''}</span>${x?`<em style="color:var(--warn);font-weight:700">${esc(x.r)}</em>`:''}</button></li>`}).join('')}</ul>`:'');
   for(const d of[1,2,3]){const N=C.filter(s=>s.d===d),q=[...new Set(N.map(s=>s.q))];
     for(const t of q){const L=N.filter(s=>s.q===t),dong2=DS.stores.filter(s=>s.x&&s.w===xem&&s.q===t);
       h+=`<h3>${esc(t)}<span>Ngày ${d} · ${L.filter(s=>xong(s.id)).length}/${L.length}</span></h3>${vach(L,t)}<ul class="ds">${L.map(s=>dong(s.id)).join('')}${dong2.map(s=>`<li><button data-v="mo" data-id="${s.id}"><span class="giua">${esc(s.t)}<span class="mo">Đã đóng cửa vĩnh viễn, không cần ghé</span></span>${soAnh(s.id)?`<em class="co">${soAnh(s.id)} ảnh</em>`:''}</button></li>`).join('')}</ul>`}}
@@ -468,6 +495,9 @@ const V={
   mo(b){const i=+b.dataset.id;if(hoan.s.includes(i)){hoan.s=hoan.s.filter(x=>x!==i);nho.set('hoan',hoan)}datMo(i);nho.set('chonTay',Date.now());che=ve?'ve':'di';ve_();scrollTo({top:0})},
   hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
   layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
+  ketCa(){che='kc';xuatNgay='nay';lucDong=0;dongBo();gui();ve_();scrollTo({top:0})},xuatNgay(b){xuatNgay=b.dataset.k;ve_()},
+  async chep(b){const o=$('xu'+b.dataset.p),cu=b.textContent;let ok=true;try{await navigator.clipboard.writeText(o.value)}catch{o.focus();o.select();o.setSelectionRange(0,o.value.length);ok=document.execCommand('copy')}
+    b.textContent=ok?'Đã chép, dán vào Zalo được rồi':'Máy chặn chép, giữ vào ô chữ để chép tay';setTimeout(()=>{b.textContent=cu},2500)},
   ly(){moLy=!moLy;ve_()},
   ghiLy(b){ghiLy(b.dataset.r)},hang(b){const x=lyDo(mo);nho.set('chonTay',Date.now());ghiLy(x&&x.r===b.dataset.r?'':b.dataset.r)},boLy(){ghiLy('')},
   guiLai(){lan=0;gui()},
