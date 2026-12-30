@@ -189,7 +189,7 @@ function hoiGg(bd,ds,den,cho){
 }
 /** Kế hoạch cho phần còn lại: xong quận này rồi tới quận kia, trong quận thì theo thứ tự ngắn nhất của Google */
 function lapKeHoach(bd,pool,quan){
-  const r=xep(bd,gom(pool),null,quan);let n=1;while(n<r.length&&r[n].q===r[0].q)n++;      // không tính đường về nhà, để đi từ gần ra xa
+  const r=xep(bd,gom(pool),(DS.ve[toi]||{}).l,quan);let n=1;while(n<r.length&&r[n].q===r[0].q)n++;      // tính cả đường về nhà cho cả vòng ngắn nhất
   const khoi=r.slice(0,n),sau=r.slice(n),cuoi=sau.length?null:khoi.pop(),g=hoiGg(bd,khoi,(cuoi||sau[0]).l),ds=(g?g.ds:khoi).concat(cuoi||[],sau);
   let c=bd,kmT=0,ph=0;
   ds.forEach((x,i)=>{const G=g&&(i<g.n||i===g.n&&g.n===khoi.length)?g.chang[i]:null,d=km(c,x.l);kmT+=G?G[0]:d;ph+=(G?G[1]:phut(d)*tyLe)+x.p;c=x.l});
@@ -208,10 +208,6 @@ function goiY(){
   const xa=L=>Math.min(Infinity,...L.map(s=>km(bd,diem(s)))),ganToi=xa(ds);
   // Làm trọn từng quận: đang dở quận nào thì ở lại tới khi hết, chỉ bỏ khi đã đi hẳn chỗ khác (xa hơn 8 km mà quanh đây còn tiệm khác)
   if(quanDo&&(!ds.some(s=>s.q===quanDo)||xa(ds.filter(s=>s.q===quanDo))>Math.max(8,ganToi+5)))quanDo=null;
-  // Chưa có quận đang dở: chọn quận gần, ưu tiên quận đã đi một phần để vá cho xong
-  let quan=quanDo;
-  if(!quan&&ganToi<=4){const daQua=q=>DS.stores.some(s=>s.q===q&&!s.x&&xong(s.id));
-    quan=[...new Set(ds.map(s=>s.q))].map(q=>[q,xa(ds.filter(s=>s.q===q))-(daQua(q)?3:0)]).sort((a,b)=>a[1]-b[1])[0][0]}
   // Đứng xa phần của mình mà quanh đây còn tiệm của người khác thì đề xuất tiệm quanh đây
   // (trừ khi vừa làm xong tiệm của mình ở ngay đây: đi tiếp phần mình, không lấn dở sang quận người khác)
   const dangLam=mo&&S[mo]&&xong(mo)&&S[mo].w===xem&&km(bd,diem(S[mo]))<3;
@@ -220,9 +216,11 @@ function goiY(){
       const nhaCu=mo&&S[mo]&&S[mo].i&&xong(mo)?quanh.find(s=>s.i===S[mo].i):null,sat=quanh.map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1]);
       const nen=nhaCu?nhaCu.id:sat[0][1]<.15?sat[0][0]:keHoach.ds[0].s[0],cuaToi=ds.map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0][0];
       return{nen,khac:[...sat.map(x=>x[0]).filter(i=>i!==nen).slice(0,3),cuaToi]}}}
-  const ngay=ds.map(s=>[s.d,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0][0];                            // ngày có tiệm gần chỗ đang đứng nhất
-  const pool=ds.filter(s=>s.d===(quan?ds.find(x=>x.q===quan).d:ngay));
-  keHoach=lapKeHoach(bd,pool,quan);
+  const ngay=dangLam&&ds.some(s=>s.d===S[mo].d)?S[mo].d:ds.map(s=>[s.d,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0][0];                            // đang đi ngày nào thì đi cho hết ngày đó, chưa đi thì lấy ngày có tiệm gần nhất
+  const pool=ds.filter(s=>s.d===(quanDo?ds.find(x=>x.q===quanDo).d:ngay));
+  // Đã ra tới một quận (không phải ở nhà) thì làm quận đang đứng trước, không chạy đi chỗ khác rồi vòng lại
+  const gan=pool.map(s=>[s.q,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1])[0],nha=(DS.ve[toi]||{}).l;
+  keHoach=lapKeHoach(bd,pool,quanDo||(!dangLam&&gan[1]<1.5&&nha&&km(bd,nha)>2?gan[0]:null));
   const cungNha=mo&&S[mo]&&S[mo].i&&xong(mo)?ds.find(s=>s.i===S[mo].i):null;   // còn tiệm chung toà nhà thì làm nốt đã
   const nen=cungNha?cungNha.id:cungCho?cungCho.id:keHoach.ds[0].s[0];
   const khac=ds.filter(s=>s.id!==nen).map(s=>[s.id,km(bd,diem(s))]).sort((a,b)=>a[1]-b[1]).slice(0,4).map(x=>x[0]);

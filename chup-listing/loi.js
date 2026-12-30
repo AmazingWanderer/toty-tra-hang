@@ -50,9 +50,10 @@ function xep(bd,diem,ve,quanDo){
   if(quanDo&&theo[quanDo]){dau=[quanDo];ten=ten.filter(t=>t!==quanDo)}
   let bo=[];
   if(ten.length>5){ten.sort((a,b)=>Math.min(...theo[a].map(x=>km(bd,x.l)))-Math.min(...theo[b].map(x=>km(bd,x.l))));bo=ten.slice(5);ten=ten.slice(0,5)}
-  const nho={},doan=(tu,t)=>{const k=tu.join()+t;return nho[k]=nho[k]||chon2(tu,theo[t])};
+  const tam={};for(const t in theo)tam[t]=[0,1].map(i=>theo[t].reduce((a,x)=>a+x.l[i],0)/theo[t].length);   // làm quận này thì ngó trước quận kế (hoặc nhà) để kết thúc ở phía đó
+  const nho={},doan=(tu,t,toi)=>{const k=tu.join()+t+toi;return nho[k]=nho[k]||chon2(tu,theo[t],toi)};
   let tot=null,m=Infinity;
-  for(const h of hoanVi(ten)){let c=bd,r=[];for(const t of[...dau,...h]){const d=doan(c,t);r=r.concat(d);c=d[d.length-1].l}
+  for(const h of hoanVi(ten)){let c=bd,r=[];const H=[...dau,...h];for(let i=0;i<H.length;i++){const d=doan(c,H[i],H[i+1]?tam[H[i+1]]:ve);r=r.concat(d);c=d[d.length-1].l}
     const d=dai(bd,r,ve);if(d<m){m=d;tot=r}}
   for(const t of bo)tot=tot.concat(chon2(tot[tot.length-1].l,theo[t]));
   return tot||[];
