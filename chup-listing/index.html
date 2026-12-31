@@ -302,6 +302,9 @@ function veTienDo(C){
 }
 let choVe=false;
 const NUT_KC='<button class="day" style="margin:12px 0" data-v="ketCa"><b>Kết ca</b></button>';
+/* nút đăng ảnh sang folder anh Thắng: chỉ Ken có */
+let dangChay=false,dangTin='';
+const nutCuoi=()=>NUT_KC+(toi==='Ken'?`<button class="day" style="margin:0 0 12px" data-v="dangAnh"${dangChay?' disabled':''}><b>${dangChay?'Đang đăng ảnh...':'Đăng ảnh lên folder anh Thắng'}</b></button>${dangTin?`<div class="mo" role="status" style="margin:-4px 0 12px">${esc(dangTin)}</div>`:''}`:'');
 function ve_(){
   if(document.activeElement&&document.activeElement.id==='ghiChu'){choVe=true;return}     // đang gõ ghi chú thì đừng vẽ lại, gõ xong mới vẽ
   if(!DS||!toi)return veVao();
@@ -314,7 +317,7 @@ function ve_(){
   h+='<div id="tin" class="tin an" role="status"></div>';
   if(gpsLoi&&che!=='ds'&&che!=='tm'&&che!=='kc')h+=`<div class="tin cho">${gpsLoi}</div>`;
   if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh vẫn ghi tên ${esc(toi)}.</div>`;
-  if(che==='bd')h+=veBdDau();else if(che==='tm')h+=veTm();else if(che==='kc')h+=veXuat();else if(che==='ds')h+=NUT_KC+'<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi()+NUT_KC;
+  if(che==='bd')h+=veBdDau();else if(che==='tm')h+=veTm();else if(che==='kc')h+=veXuat();else if(che==='ds')h+=nutCuoi()+'<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi()+nutCuoi();
   $('than').innerHTML=h;veTin();veTienDo(C);$('bdKhung').classList.toggle('an',che!=='bd');if(che==='bd')veBanDo();
 }
 function veDi(){
@@ -496,6 +499,12 @@ const V={
   mo(b){const i=+b.dataset.id;if(hoan.s.includes(i)){hoan.s=hoan.s.filter(x=>x!==i);nho.set('hoan',hoan)}datMo(i);nho.set('chonTay',Date.now());che=ve?'ve':'di';ve_();scrollTo({top:0})},
   hoan(){hoan.s.push(mo);nho.set('hoan',hoan);tiep()},
   layLai(){hoan.s=[];nho.set('hoan',hoan);tiep()},
+  async dangAnh(){if(dangChay||toi!=='Ken')return;dangChay=true;dangTin='Giữ app mở tới khi xong.';ve_();gui();let moi=0,r=null;
+    try{for(let i=0;i<60;i++){r=await goi({a:'dang',ai:toi},120000);moi+=r.moi;if(!r.con||!r.moi)break;dangTin=`Đã đăng ${moi} ảnh, còn ${r.con}. Giữ app mở tới khi xong.`;ve_()}
+      const cho=Q.filter(x=>x.k==='anh'&&!x.xong).length;
+      dangTin=(r.con?`Đăng được ${moi} ảnh, còn ${r.con} ảnh lỗi. Bấm lại để thử tiếp.`:moi?`Xong. Đã đăng ${moi} ảnh mới, tổng ${r.tong} ảnh của ${r.tiem} tiệm.`:`Không có ảnh mới. Đã đăng đủ ${r.tong} ảnh của ${r.tiem} tiệm.`)+(cho?` Máy này còn ${cho} ảnh chưa gửi, chờ gửi xong rồi bấm lại.`:'')}
+    catch(e){dangTin=`${moi?`Đã đăng ${moi} ảnh rồi dừng. `:''}${(e&&e.message)||'Mất mạng'}. Bấm lại để đăng tiếp, không bị trùng.`}
+    dangChay=false;ve_()},
   ketCa(){che='kc';xuatNgay='nay';lucDong=0;dongBo();gui();ve_();scrollTo({top:0})},xuatNgay(b){xuatNgay=b.dataset.k;ve_()},
   async chep(b){const o=$('xu'+b.dataset.p),cu=b.textContent;let ok=true;try{await navigator.clipboard.writeText(o.value)}catch{o.focus();o.select();o.setSelectionRange(0,o.value.length);ok=document.execCommand('copy')}
     b.textContent=ok?'Đã chép, dán vào Zalo được rồi':'Máy chặn chép, giữ vào ô chữ để chép tay';setTimeout(()=>{b.textContent=cu},2500)},
