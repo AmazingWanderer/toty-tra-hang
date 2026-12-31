@@ -358,9 +358,9 @@ function veChonVe(){
 let BD=null,loc='nhom',lopDiem={},toiO=null,vongO=null,dich=null;
 const MAU={do:'#dc2626',xanh:'#16a34a',cam:'#d97706'};
 const dsBd=()=>DS.stores.filter(s=>!s.x&&(loc==='nhom'||cuaAi(s)===loc));
-function veBdDau(){const d=dem_(dsBd());
+function veBdDau(){const d=dem_(dsBd()),nha={};dsBd().forEach(s=>{const o=nha[s.i]=nha[s.i]||[0,0];o[xong(s.id)?0:1]++});const dd=Object.values(nha).filter(o=>o[0]&&o[1]).length;
   return `<div class="chip" style="margin-top:0">${[['nhom','Cả nhóm'],...DS.people.map(p=>[p,p])].map(([k,t])=>`<button data-v="bdLoc" data-k="${k}" aria-pressed="${loc===k}">${t}</button>`).join('')}</div>
-  <div class="chuGiai"><span><i style="background:${MAU.do}"></i>Chưa chụp ${d.n-d.a-d.x}</span><span><i style="background:${MAU.xanh}"></i>Đã chụp ${d.a}</span>${d.x?`<span><i style="background:${MAU.cam}"></i>Hết hàng, đóng cửa ${d.x}</span>`:''}</div>
+  <div class="chuGiai"><span><i style="background:${MAU.do}"></i>Chưa chụp ${d.n-d.a-d.x}</span><span><i style="background:${MAU.xanh}"></i>Đã chụp ${d.a}</span>${d.x?`<span><i style="background:${MAU.cam}"></i>Hết hàng, đóng cửa ${d.x}</span>`:''}${dd?`<span><i style="background:${MAU.xanh};box-shadow:0 0 0 3px ${MAU.do};margin:0 6px 0 3px"></i>Chung toà nhà, còn tiệm chưa chụp ${dd}</span>`:''}</div>
   <div class="hai" style="margin:0 0 10px"><button data-v="bdToi">Chỗ tôi đứng</button><button data-v="bdHet">Xem tất cả</button></div>`}
 function veBanDo(){
   if(typeof L==='undefined')return;
@@ -371,7 +371,7 @@ function veBanDo(){
   BD.invalidateSize();
   const co={};for(const s of dsBd())(co[s.i]=co[s.i]||[]).push(s);
   for(const i in lopDiem)if(!co[i]){lopDiem[i].remove();delete lopDiem[i]}
-  for(const i in co){const g=co[i],con=g.filter(s=>!xong(s.id)).length,m=con?MAU.do:g.some(s=>soAnh(s.id))?MAU.xanh:MAU.cam,k={radius:con?(g.length>1?11:9):7,color:'#fff',weight:2,fillColor:m,fillOpacity:1};
+  for(const i in co){const g=co[i],con=g.filter(s=>!xong(s.id)).length,do_=con&&con<g.length,m=con===g.length?MAU.do:g.some(s=>soAnh(s.id))?MAU.xanh:MAU.cam,k={radius:con?(g.length>1?11:9):7,color:do_?MAU.do:'#fff',weight:do_?5:2,fillColor:m,fillOpacity:1};
     if(!lopDiem[i])lopDiem[i]=L.circleMarker(DS.stops[i].l,k).addTo(BD).bindPopup(()=>bdHop(+i),{maxWidth:280,minWidth:230});else{lopDiem[i].setStyle(k);lopDiem[i].setRadius(k.radius)}}
   if(dich){dich.remove();dich=null}if(mo&&S[mo]&&!xong(mo))dich=L.circleMarker(diem(S[mo]),{radius:16,color:'#1f2937',weight:3,fill:false,interactive:false}).addTo(BD);
   if(gps){if(!toiO){vongO=L.circle(gps.l,{radius:gps.r||20,stroke:false,fillColor:'#2563eb',fillOpacity:.15,interactive:false}).addTo(BD);toiO=L.circleMarker(gps.l,{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1,interactive:false}).addTo(BD)}else{toiO.setLatLng(gps.l);vongO.setLatLng(gps.l).setRadius(gps.r||20)}toiO.bringToFront()}
