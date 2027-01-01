@@ -309,7 +309,7 @@ function theCuaHang(id){
   <div class="mo">${esc(s.q)} · <span class="cach">${fkm(d)}</span>${d>.05?' · khoảng '+Math.max(1,Math.round(dp))+' phút':''}</div>
   <h2>${esc(s.t)}</h2>
   <div class="mo">${esc(s.a)}</div>${cuaAi(s)!==toi?`<div class="mo">Thuộc phần của ${esc(cuaAi(s))}</div>`:''}
-  ${nhanTiem(s)?'<div class="ghi">Huy chụp hộ · tính cho Ken</div>':''}
+  ${nhanTiem(s)?'<div class="ghi">Huy chụp hộ · tính cho Ken. Khi Huy chụp bằng app, ảnh sẽ in tên Ken.</div>':''}
   ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${x?`<div class="ghi">${/hàng$/.test(x.r)?`<b>${esc(x.r)}</b>`:'Không chụp được: '+esc(x.r)} (${nhanGhi(s,x.b)}) <button class="chu" data-v="boLy">Bỏ ghi</button></div>`:''}
   ${may.length?`<div class="anh">${may.map(v=>`<button data-v="xemAnh" data-u="${v.u}" class="${v.xong?'xong':''}" aria-label="Xem ảnh">${v.th?`<img src="${v.th}" alt="">`:''}<span>${v.xong?(v.z?'Timemark':'Đã lưu'):'Chờ gửi'}</span></button>`).join('')}</div>`:''}
@@ -351,7 +351,7 @@ function ve_(){
   if(/Zalo|FBAN|FBAV|Messenger/i.test(navigator.userAgent))h+='<div class="tin cho">Đang mở trong Zalo hoặc Messenger. Bấm dấu ba chấm, chọn Mở bằng trình duyệt để GPS và máy ảnh chạy đúng.</div>';
   h+='<div id="tin" class="tin an" role="status"></div>';
   if(gpsLoi&&che!=='ds'&&che!=='tm'&&che!=='kc')h+=`<div class="tin cho">${gpsLoi}</div>`;
-  if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh vẫn ghi tên ${esc(toi)}.</div>`;
+  if(xem!==toi)h+=`<div class="tin">Đang xem phần của ${esc(xem)}. Ảnh chụp bằng app ghi tên ${esc(toi)}${toi==='Huy'&&DS.stores.some(chupHo)?', riêng điểm chụp hộ Ken ghi tên Ken':''}.</div>`;
   if(che==='di'||che==='ds')h+=bangTuyen();
   if(che==='bd')h+=veBdDau();else if(che==='tm')h+=veTm();else if(che==='kc')h+=veXuat();else if(che==='ds')h+=nutCuoi()+'<button class="day" data-v="che" data-k="tm">Chia ảnh Timemark vào folder</button>'+veDanhSach(C);else if(che==='ve'&&!ve)h+=veChonVe();else h+=veDi()+nutCuoi();
   $('than').innerHTML=h;veTin();veTienDo(C);$('bdKhung').classList.toggle('an',che!=='bd');if(che==='bd')veBanDo();
@@ -386,7 +386,7 @@ function theKeTiep(id){
   if(!id)return ve?'':`<section class="the"><h2>${hoan.s.some(i=>diTuyen(S[i])===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':(xem==='Ken'&&conTuyen('Huy').some(chupHo)?'Huy đang phụ trách các điểm còn lại':'Xong hết phần của '+esc(xem))}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</section>`;
   const s=S[id],[d,dp,gg]=doan(id);
   return `<section class="the" style="border:2px solid var(--dark)" aria-label="Điểm kế tiếp"><div class="cach">Chụp đủ rồi thì đi tiếp tới đây</div><h2>${esc(s.t)}</h2>
-  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${cuaAi(s)!==toi?`<div class="mo">Thuộc phần của ${esc(cuaAi(s))}</div>`:''}${nhanTiem(s)?'<div class="ghi">Huy chụp hộ · tính cho Ken</div>':''}
+  <div class="mo">${esc(s.q)} · ${d<.05?'ngay chỗ bạn đang đứng':fkm(d)+' · khoảng '+Math.max(1,Math.round(dp))+' phút'+(gg?' theo Google Maps':'')}</div><div class="mo">${esc(s.a)}</div>${cuaAi(s)!==toi?`<div class="mo">Thuộc phần của ${esc(cuaAi(s))}</div>`:''}${nhanTiem(s)?'<div class="ghi">Huy chụp hộ · tính cho Ken. Khi Huy chụp bằng app, ảnh sẽ in tên Ken.</div>':''}
   ${s.note?`<div class="ghi">${esc(s.note)}</div>`:''}
   ${d<.05?'<button class="toi day to" data-v="tiep">Tiếp</button>':`<a class="nut toi day to" target="_blank" rel="noopener" data-v="di" data-id="${id}" href="${chiDuong(s.g)}">Mở Google Maps</a><button class="day" style="margin-top:8px" data-v="tiep">Tiếp</button>`}</section>`}
 function linkVe(ds){const w=ds.slice(0,9).map(x=>encodeURIComponent(S[x.s[0]].g)).join('%7C');return 'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(ve.g||ve.l.join(','))+(w?'&waypoints='+w:'&travelmode=two-wheeler')}
@@ -454,7 +454,7 @@ function veDanhSach(C){
   return h}
 function veVao(loi=''){
   $('dau').classList.add('an');
-  $('than').innerHTML=`<section class="the" style="margin-top:15vh"><h1 style="font-size:24px">Chụp listing</h1>`+(DS?`<p>Bạn là ai? Ảnh sẽ ghi tên bạn.</p>${DS.people.map(p=>`<button class="day" style="margin-top:8px;font-size:18px" data-v="laToi" data-p="${p}">${p}</button>`).join('')}`
+  $('than').innerHTML=`<section class="the" style="margin-top:15vh"><h1 style="font-size:24px">Chụp listing</h1>`+(DS?`<p>Bạn là ai? Chọn đúng tên của bạn.</p>${DS.people.map(p=>`<button class="day" style="margin-top:8px;font-size:18px" data-v="laToi" data-p="${p}">${p}</button>`).join('')}`
   :`<label for="ma">Mã vào app</label><input id="ma" autocapitalize="off" autocomplete="off" spellcheck="false"><div class="mo" role="alert" style="color:var(--brand);margin:8px 0">${loi}</div><button class="chinh day" data-v="vao">Vào</button>`)+'</section>';
 }
 
@@ -525,7 +525,7 @@ async function nhanAnh(e){
       if(k&&k.chac&&k.id!==id){if(!(k.id in hoi))hoi[k.id]=confirm(`Ảnh Timemark này chụp lúc ${gioAnh(T.t)}, khớp với lúc bạn ở ${S[k.id].t}.\n\nBấm OK để bỏ vào ${S[k.id].t}, Huỷ để giữ ở ${s.t}.`);if(hoi[k.id])id2=k.id}
       if(Q.some(x=>x.u===T.u)||DS.stores.some(x=>((ST[x.id]||{}).u||[]).includes(T.u))){trung++;continue}
       const v={u:T.u,k:'anh',z:'tm',id:id2,ai:toi,l:T.t,m:T.m,th:T.th,g:T.g||undefined};await giuTep(v.u,T.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui();continue}}
-    const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:toi==='Huy'&&chupHo(s)?'Huy (chụp hộ Ken)':toi,ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
+    const luc=chup?Date.now():f.lastModified||Date.now(),u=crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2),a=await thuNho(f,chup?{l:luc,t:s.t,a:s.a,g,ai:tinhCho(s,toi),ma:maAnh(u)}:null),v={g:g||undefined,u,k:'anh',id,ai:toi,l:luc,m:a.m,th:a.th};
     await giuTep(v.u,a.buf);Q.push(v);try{await giuViec(v)}catch{}ve_();gui()}
   if(trung){const e=$('tin');if(e){e.className='tin cho';e.textContent=trung+' ảnh Timemark này đã lưu rồi, app không lưu thêm lần nữa.'}}
 }
@@ -568,7 +568,7 @@ const V={
   tatVe(){ve=null;nho.set('ve',null);che='di';tiep()},
   nguoi(){$('hop').innerHTML=`<h2>Xem phần của ai</h2>${DS.people.map(p=>{const c=cua(p),x=c.filter(s=>xong(s.id)).length;return `<button class="day" style="margin-top:8px;display:block;text-align:left" data-v="xemP" data-p="${p}">${p} · xong ${x}/${c.length} (${Math.round(x/c.length*100)}%)<span class="thanh" style="display:block"><i style="width:${x/c.length*100}%"></i></span></button>`}).join('')}
     <label for="gv">Nhắc đường về lúc</label><select id="gv">${[15,16,17,18,19,20].map(g=>`<option ${g===gioVe?'selected':''} value="${g}">${g}h</option>`).join('')}</select>
-    <label>Máy này ghi tên ${esc(toi)}</label><div class="chip">${DS.people.filter(p=>p!==toi).map(p=>`<button data-v="laToi" data-p="${p}">Đổi sang ${p}</button>`).join('')}</div><button class="toi day" style="margin-top:16px" data-v="dong">Đóng</button>`;
+    <label>Hồ sơ đang dùng trên máy này là ${esc(toi)}</label><div class="chip">${DS.people.filter(p=>p!==toi).map(p=>`<button data-v="laToi" data-p="${p}">Đổi sang ${p}</button>`).join('')}</div><button class="toi day" style="margin-top:16px" data-v="dong">Đóng</button>`;
     $('gv').onchange=e=>{gioVe=+e.target.value;nho.set('gioVe',gioVe);tatNhac=false;nho.set('tatNhac','')};$('hop').showModal();dongBo()},
   xemP(b){chonVong='';xem=b.dataset.p;nho.set('xem',xem);quanDo=null;datMo(null);$('hop').close();ve_()},
   dong(){$('hop').close();ve_()},
