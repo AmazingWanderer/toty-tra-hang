@@ -180,11 +180,216 @@ const nhanGhi=(s,ai)=>chupHo(s)&&ai==='Huy'?'Ken · Huy ghi hộ':esc(ai)+' ghi'
 const nhanTiem=s=>chupHo(s)&&(!xong(s.id)||nguoiLam(s)==='Huy')?' · Huy chụp hộ Ken':'';
 const conTuyen=w=>DS.stores.filter(s=>!s.x&&!xong(s.id)&&diTuyen(s)===w);
 let chonVong='';
+// Hai vòng xuất phát và về cùng một mốc. Các tiệm trong một điểm dừng luôn đi cùng nhau.
+const mocHuy=new Set([78,79,5,72,73,74,75,6,26,76,24,23,25,...hoKen.keys()]);
+const laTuyenHuy=()=>toi==='Huy'&&xem==='Huy'&&DS.ve?.Huy?.l&&DS.stores.some(chupHo);
+const maTap=L=>L.map(x=>x.i).sort((a,b)=>a-b).join(',');
+const demTiem=L=>L.reduce((n,x)=>n+x.s.length,0);
+const phutGhe=x=>Number(x.p)||0;
+const gioGon=t=>Math.floor(Math.round(t)/60)+'h'+String(Math.round(t)%60).padStart(2,'0');
+function chiaHaiVong(L,nha){
+  const n=L.length, id=L.map((x,i)=>i),loc=[...L.map(x=>x.l),nha];
+  const M=loc.map((a,i)=>loc.map((b,j)=>i===j?0:km(a,b)));
+  const P=M.map(r=>r.map(phut)),ghe=L.map(phutGhe);
+  function doVong(r){
+    let p=0,d=0,c=n;
+    for(const i of r){p+=P[c][i]+ghe[i];d+=M[c][i];c=i}
+    return {r,ph:p+P[c][n],km:d+M[c][n]};
+  }
+  // Đảo các đoạn cắt nhau, sau đó dời từng điểm đến khe có chi phí thấp hơn.
+  function gon(a){
+    const r=a.slice(),k=r.length;
+    for(let lap=0;lap<k*2;lap++){
+      let best=.001,ii=-1,jj=-1;
+      for(let i=0;i<k-1;i++)for(let j=i+1;j<k;j++){
+        const u=r[i-1]??n,v=r[j+1]??n,b=r[i],c=r[j];
+        const g=M[u][b]+M[c][v]-M[u][c]-M[b][v];
+        if(g>best){best=g;ii=i;jj=j}
+      }
+      if(ii>=0){r.splice(ii,jj-ii+1,...r.slice(ii,jj+1).reverse());continue}
+      for(let i=0;i<k;i++){
+        const u=r[i-1]??n,x=r[i],v=r[i+1]??n,bo=M[u][x]+M[x][v]-M[u][v];
+        for(let j=0;j<=k;j++)if(j!==i&&j!==i+1){
+          const b=r[j-1]??n,c=r[j]??n,g=bo+M[b][c]-M[b][x]-M[x][c];
+          if(g>best){best=g;ii=i;jj=j}
+        }
+      }
+      if(ii<0)break;
+      const x=r.splice(ii,1)[0];r.splice(jj>ii?jj-1:jj,0,x);
+    }
+    return doVong(r);
+  }
+  const tach=r=>r.map(i=>L[i]);
+  const banDau=[id.filter(i=>!L[i].s.some(j=>chupHo(S[j]))),id.filter(i=>L[i].s.some(j=>chupHo(S[j])))];
+  const cu=banDau.filter(r=>r.length).map(r=>tach(r));
+  if(n<=1)return {cu,pa:[cu]};
+  const memo=new Map();
+  function tot(a){
+    const key=a.slice().sort((a,b)=>a-b).join(',');
+    if(memo.has(key))return memo.get(key);
+    const co=new Set(a),r=[];let c=n;
+    while(co.size){let b=-1;for(const i of co)if(b<0||M[c][i]<M[c][b])b=i;r.push(b);co.delete(b);c=b}
+    const x=gon(r),y=gon(a),v=x.km<=y.km?x:y;memo.set(key,v);return v;
+  }
+  const mot=tot(id);
+  if(n<=23&&mot.ph<=390)return {cu,pa:[[tach(mot.r)]]};
+  const seen=new Map();
+  function thu(a,b){
+    if(!a.length||!b.length||a.length>23||b.length>23)return;
+    const k=(a.includes(0)?a:b).slice().sort((a,b)=>a-b).join(',');
+    if(seen.has(k))return;
+    const x=tot(a),y=tot(b),cost=diemVong([x,y]);
+    seen.set(k,{x,y,cost});
+  }
+  thu(...banDau);
+  const tam=nha.map((_,i)=>L.reduce((t,x)=>t+x.l[i],0)/n);
+  // Quét quanh nhà, quanh tâm các điểm và theo một vòng đi qua tất cả.
+  for(const goc of [nha,tam,null]){
+    const rad=i=>Math.atan2(loc[i][0]-goc[0],loc[i][1]-goc[1]);
+    const ds=goc?id.slice().sort((i,j)=>rad(i)-rad(j)):mot.r;
+    for(let i=0;i<n;i++){
+      const t=ds.slice(i).concat(ds.slice(0,i));
+      for(let j=Math.max(1,n-23);j<=n/2;j++)thu(t.slice(0,j),t.slice(j));
+    }
+  }
+  const best=()=>[...seen.values()].sort((a,b)=>a.cost-b.cost);
+  for(let pass=0;pass<3;pass++){
+    const top=best()[0];if(!top)break;
+    for(const [a,b] of [[top.x.r,top.y.r],[top.y.r,top.x.r]]){
+      for(const i of a)thu(a.filter(z=>z!==i),[...b,i]);
+    }
+    for(const i of top.x.r)for(const j of top.y.r)thu(top.x.r.map(z=>z===i?j:z),top.y.r.map(z=>z===j?i:z));
+    if(best()[0]===top)break;
+  }
+  const pa=[],key=v=>v.map(maTap).sort().join('|');
+  for(const {x,y} of best()){
+    const v=[tach(x.r),tach(y.r)];
+    if(v[1].some(s=>s.i===L[0].i))v.reverse();
+    pa.push(v);if(pa.length>=2)break;
+  }
+  if(cu.length===2&&cu.every(v=>v.length<=23)&&!pa.some(v=>key(v)===key(cu)))pa.push(cu.map(v=>tach(tot(v.map(x=>L.indexOf(x))).r)));
+  return {cu,pa:pa.length?pa:[cu]};
+}
+// Ưu tiên giảm tổng km, phạt ngày quá dài và chênh lệch giờ giữa hai ngày.
+function diemVong(v){
+  const t=v.map(x=>x.ph),max=Math.max(...t);
+  return v.reduce((a,x)=>a+x.km,0)+Math.max(0,max-450)*.6+(max-Math.min(...t))*.025;
+}
+function doDuong(bd,L,nha,hoi=true){
+  const g=hoi&&L.length&&L.length<=23?hoiGg(bd,L,nha):null;
+  const hien=new Map(L.map(x=>[x.i,x]));
+  const thu=g?g.ds.map(x=>hien.get(x.i)):L;let c=bd,d=0,p=0;
+  thu.forEach((x,i)=>{
+    const k=g?g.chang[i][0]:km(c,x.l);
+    d+=k;p+=(g?g.chang[i][1]:phut(k))+phutGhe(x);c=x.l;
+  });
+  const ve=g?g.chang[thu.length]:[km(c,nha),phut(km(c,nha))];
+  return {ds:thu,km:d+ve[0],ph:p+ve[1],ve,gg:!!g,dau:g?g.chang[0]:null};
+}
+let lichHuy=null;
+function chiaHuy(){
+  const nha=DS.ve.Huy.l;
+  // Dùng bộ điểm gốc để một lần chụp, hoãn hoặc tải lại không đảo lịch ngày 2.
+  const goc=DS.stores.filter(s=>!s.x&&mocHuy.has(+s.id)&&(chupHo(s)||s.w==='Huy'));
+  const L=gom(goc),key='v30:'+maTap(L);
+  if(!L.length||L.length>46||conTuyen('Huy').some(s=>!mocHuy.has(+s.id)))return null;
+  if(!lichHuy||lichHuy.key!==key){
+    const {pa,cu}=chiaHaiVong(L,nha);
+    const daLuu=nho.get('haiVongHuy');
+    const old=daLuu?.key===key?pa.findIndex(v=>v.map(maTap).join('|')===daLuu.v):-1;
+    lichHuy={key,pa,cu,k:Math.max(0,old),chot:old>=0};
+  }
+  const h=lichHuy;
+  // Chỉ so khi đủ cả hai vòng, cùng một nguồn khoảng cách. Không chia lại giữa ca.
+  const dayDu=goc.every(s=>!xong(s.id)&&!hoan.s.includes(s.id))&&goc.length===conTuyen('Huy').length;
+  if(!h.chot&&dayDu&&navigator.onLine&&h.pa.length>1&&h.pa.every(v=>v.every(a=>a.length<=23))){
+    const opts=h.pa.map(v=>v.map(a=>doDuong(nha,a,nha)));
+    if(opts.every(v=>v.every(x=>x.gg))){
+      const tong=v=>v.reduce((n,a)=>n+a.km,0);
+      const same=v=>v.map(maTap).sort().join('|');
+      const cu=h.pa.findIndex(v=>same(v)===same(h.cu));
+      const gia=opts.map(v=>cu>=0&&tong(v)>tong(opts[cu])+.001?Infinity:diemVong(v));
+      h.k=gia.indexOf(Math.min(...gia));h.chot=true;
+      nho.set('haiVongHuy',{key,v:h.pa[h.k].map(maTap).join('|')});
+    }
+  }
+  if(!dayDu&&!h.chot&&goc.some(s=>xong(s.id))&&ST&&Object.keys(ST).length){
+    h.chot=true;nho.set('haiVongHuy',{key,v:h.pa[h.k].map(maTap).join('|')});
+  }
+  return h;
+}
+function haiNgay(ds){
+  const h=chiaHuy();if(!h)return null;
+  const chia=h.pa[h.k],thu=new Map();
+  chia.forEach((arr,i)=>arr.forEach(x=>thu.set(x.i,i)));
+  const L=gom(ds),days=chia.map(()=>[]);
+  for(const x of L){
+    let d=thu.get(x.i);
+    if(d==null)d=days.length===1||days[0].length<=days[1].length?0:1;
+    days[d].push(x);
+  }
+  return days.map((v,i)=>{
+    const pos=new Map(chia[i].map((x,j)=>[x.i,j]));
+    return v.sort((a,b)=>(pos.get(a.i)??999)-(pos.get(b.i)??999));
+  });
+}
+// Tính lại đoạn còn lại khi đổi điểm hoặc di chuyển, dùng lại thứ tự khi vẽ lại màn hình.
+const thuTuCon=new Map();
+function xepCon(tu,v,nha){
+  const key=maTap(v)+'@'+tu.map(x=>x.toFixed(3)).join();
+  if(!thuTuCon.has(key)){
+    if(thuTuCon.size>32)thuTuCon.clear();
+    const thu=chon2(tu,v,nha);
+    thuTuCon.set(key,(dai(tu,thu,nha)<dai(tu,v,nha)?thu:v).map(x=>x.i));
+  }
+  const hien=new Map(v.map(x=>[x.i,x]));
+  return thuTuCon.get(key).map(i=>hien.get(i));
+}
+function keHoachNgay(bd,ds){
+  const vv=haiNgay(ds);if(!vv)return null;
+  const nha=DS.ve.Huy.l;
+  const con=vv.map((v,i)=>({v,i})).filter(x=>x.v.length);
+  if(!con.length)return null;
+  let chon=con.find(x=>chonVong==='n'+x.i);
+  if(!chon){
+    if(chonVong.startsWith('n'))chonVong='';
+    const gan=x=>Math.min(...x.v.map(t=>km(bd,t.l)));
+    chon=km(bd,nha)<.5?con[0]:con.slice().sort((x,y)=>gan(x)-gan(y))[0];
+  }
+  const i=chon.i;
+  const plans=vv.map((v,j)=>{
+    if(!v.length)return null;
+    const tu=j===i?bd:nha;
+    if(v.length>1&&(chim(tu,nha)>.1||demTiem(vv.flat())<mocHuy.size)){
+      v=xepCon(tu,v,nha);
+    }
+    return doDuong(tu,v,nha);
+  });
+  const a=plans[i],r=a.ds;
+  const taiCho=r.find(x=>mo&&S[mo]?.i===x.i&&xong(mo))||r.find(x=>km(bd,x.l)<.15);
+  if(taiCho&&taiCho!==r[0]){
+    plans[i]=doDuong(bd,[taiCho,...r.filter(x=>x!==taiCho)],nha,false);
+  }
+  const x=plans[i],nen=x.ds[0].s[0];
+  keHoach={ds:x.ds,km:x.km-x.ve[0],ph:x.ph-x.ve[1],g:x.gg,dau:x.dau,bd,plans,i};
+  return {nen,khac:x.ds.flatMap(x=>x.s).filter(k=>k!==nen).slice(0,4)};
+}
+function bangNgay(k){
+  const ds=k.plans.filter(Boolean),tong=ds.reduce((a,b)=>a+b.km,0);
+  const nut=k.plans.map((v,i)=>{
+    if(!v)return '';
+    const q=[...new Set(v.ds.flatMap(x=>x.s.map(j=>S[j].q)))].map(esc).join(' · ');
+    return '<button class="day" style="text-align:left;line-height:1.4;padding:9px 12px" data-v="vong" data-k="n'+i+'" aria-pressed="'+(k.i===i)+'"><b>Ngày '+(i+1)+' · '+demTiem(v.ds)+' tiệm · '+fkm(v.km)+' · '+gioGon(v.ph)+'</b><br><span style="font-weight:400;font-size:14px">'+q+'</span></button>';
+  }).join('');
+  const a=k.plans[k.i],lst=a.ds.flatMap(x=>x.s).map(id=>'<li style="margin:5px 0">'+esc(S[id].t)+(chupHo(S[id])?' · hộ Ken':'')+'</li>').join('');
+  return '<section class="tin"><b>Còn khoảng '+fkm(tong)+' tính cả đường về</b><div class="chip">'+nut+'</div><div class="mo">'+(chim(k.bd,DS.ve.Huy.l)>.1?'Ngày đang chọn tính từ vị trí hiện tại. ':'')+'Đã tính thời gian chụp. '+(ds.every(v=>v.gg)?'Theo Google Maps.':'App ước tính, có thể thay đổi khi nhận chỉ đường.')+'</div><details id="thuTuNgay"'+(document.getElementById('thuTuNgay')?.open?' open':'')+'><summary style="padding:10px 0">Thứ tự ghé ngày '+(k.i+1)+'</summary><ol>'+lst+'</ol></details></section>';
+}
+
 function bangTuyen(){
   if(!['Ken','Huy'].includes(xem)||!DS.stores.some(chupHo))return '';
   const all=conTuyen('Huy'),ho=all.filter(chupHo).length;
   if(xem==='Ken')return '<div class="tin">Huy chụp hộ Ken · còn '+ho+' điểm. Tiến độ và kết ca tính cho Ken.</div>';
-  const nut=(k,t,n)=>n?'<button data-v="vong" data-k="'+k+'" aria-pressed="'+(chonVong===k)+'">'+t+' · '+n+'</button>':'';
+  const nut=(k,t,n)=>n?'<button data-v="vong" data-k="'+k+'" aria-pressed="'+(chonVong===k||!k&&chonVong.startsWith('n'))+'">'+t+' · '+n+'</button>':'';
   return '<div class="tin"><b>Huy còn '+all.length+' điểm cần đi</b><br>Các điểm chụp hộ tính cho Ken. Cứ dùng tên Huy khi chụp.'+
     (che==='di'&&toi==='Huy'&&!ve&&all.length?'<div class="chip">'+nut('','Tự động',all.length)+nut('minh','Của Huy',all.length-ho)+nut('ho','Chụp hộ Ken',ho)+'</div>':'')+'</div>';
 }
@@ -197,13 +402,17 @@ const chuaLam=w=>conTuyen(w).filter(s=>!hoan.s.includes(s.id));
 const GG=new Map();let tyLe=1,keHoach=null;      // tyLe: thời gian Google / thời gian app ước tính, tự chỉnh dần
 /** Nhờ Google xếp lại các điểm trong ds (đi từ bd, kết thúc ở den). Chưa có câu trả lời thì gửi hỏi ngầm và trả null. */
 function hoiGg(bd,ds,den,cho){
-  const L=ds.slice(0,23),tap=L.map(x=>x.i).sort((a,b)=>a-b).join()+'>'+den.map(x=>x.toFixed(3)).join();
+  const L=ds.slice(0,23),tap=(toi==='Huy'&&DS.ve?.Huy?.l&&chim(bd,DS.ve.Huy.l)<.02?'nha:':'khac:')+L.map(x=>x.i).sort((a,b)=>a-b).join()+'>'+den.map(x=>x.toFixed(3)).join();
   let o=GG.get(tap);
   if(o&&o.kq&&chim(o.bd,bd)<.3&&Date.now()-o.luc<18e5)return o.kq;
   if(!navigator.onLine||(o&&o.doi)||(o&&o.hong&&Date.now()-o.hong<60000))return o&&o.kq&&chim(o.bd,bd)<.3?o.kq:null;
   o={bd,luc:Date.now(),doi:1};GG.set(tap,o);if(GG.size>60)GG.delete(GG.keys().next().value);
   o.xong=goi({a:'duong',tu:bd,qua:L.map(x=>x.l),den},15000).then(r=>{
-    const thu=r.thu.length===L.length?r.thu.map(i=>L[i]):L;if(r.chang.length!==L.length+1)throw 0;
+    if(!Array.isArray(r.thu)||!Array.isArray(r.chang)||r.chang.length!==L.length+1||
+      !r.chang.every(v=>Array.isArray(v)&&Number.isFinite(v[0])&&v[0]>=0&&Number.isFinite(v[1])&&v[1]>=0))throw 0;
+    if(r.thu.length&&(r.thu.length!==L.length||new Set(r.thu).size!==L.length||
+      r.thu.some(i=>!Number.isInteger(i)||i<0||i>=L.length)))throw 0;
+    const thu=r.thu.length?r.thu.map(i=>L[i]):L;
     o.kq={ds:thu.concat(ds.slice(23)),chang:r.chang,n:L.length};
     const u=dai(bd,thu,den),g=r.chang.reduce((a,c)=>a+c[1],0);if(u>5)tyLe=Math.min(1.8,Math.max(.7,tyLe*.5+g/u*.5));
     lucVe=0;veNhe()}).catch(()=>{o.hong=Date.now()}).finally(()=>{o.doi=0});
@@ -227,9 +436,12 @@ function goiY(){
   let ds=chuaLam(xem);
   if(!ds.length){keHoach=null;return{nen:null,khac:[]}}
   const diHo=xem==='Huy'&&DS.stores.some(chupHo);
-  if(diHo&&chonVong){
+  if(diHo&&['minh','ho'].includes(chonVong)){
     const rieng=ds.filter(s=>chupHo(s)===(chonVong==='ho'));
     if(rieng.length)ds=rieng;else chonVong='';
+  }
+  if(diHo&&laTuyenHuy()&&!['minh','ho'].includes(chonVong)){
+    const theoNgay=keHoachNgay(bd,ds);if(theoNgay)return theoNgay;
   }
   const cungCho=ds.filter(s=>km(bd,diem(s))<.15).sort((a,b)=>km(bd,diem(a))-km(bd,diem(b)))[0];
   const xa=L=>Math.min(Infinity,...L.map(s=>km(bd,diem(s)))),ganToi=xa(ds);
@@ -361,6 +573,10 @@ function veDi(){
   const nay=new Date(),con=gioVe*60-(nay.getHours()*60+nay.getMinutes());
   if(!ve&&con<=30&&con>-240&&!tatNhac)h+=`<div class="tin cho"><b>${con>0?`Còn ${con} phút tới ${gioVe}h`:`Đã qua ${gioVe}h`}.</b> Muốn về và ghé các cửa hàng chưa có ảnh dọc đường không?<div class="hai"><button class="toi" data-v="che" data-k="ve">Đường về</button><button data-v="tatNhac">Chưa về</button></div></div>`;
   let r=goiY();
+  if(keHoach?.plans){
+    h+=bangNgay(keHoach);
+    if(mo&&S[mo]&&!xong(mo)&&mo!==r.nen&&!moLy&&!chupCho&&Date.now()-(nho.get('chonTay')||0)>54e5)datMo(r.nen);
+  }
   if(!mo||!S[mo]||(hoan.s.includes(mo)&&!xong(mo)))datMo(r.nen);
   if(ve){const t=tinhVe();h+=`<div class="the"><div class="dong"><div><b>Về ${esc(ve.t)}</b><div class="mo">${t.ds.length?`Ghé ${t.ds.reduce((a,x)=>a+x.s.length,0)} cửa hàng, tới nơi khoảng ${gio(t.tong)}`:`Không còn cửa hàng nào kịp ghé. Về thẳng tới nơi khoảng ${gio(t.thang)}`}</div></div><button data-v="tatVe">Tắt</button></div>
     <a class="nut day ${t.ds.length?'':'toi'}" style="margin-top:10px" target="_blank" rel="noopener" href="${linkVe(t.ds)}">${t.ds.length?'Mở cả đường về trên Google Maps':'Mở Google Maps về thẳng'}</a></div>`;
@@ -368,16 +584,16 @@ function veDi(){
   if(!mo)return h+`<div class="the"><h2>${hoan.s.some(i=>diTuyen(S[i])===xem&&!xong(i))?'Chỉ còn các cửa hàng để sau':(xem==='Ken'&&conTuyen('Huy').some(chupHo)?'Huy đang phụ trách các điểm còn lại':'Xong hết phần của '+esc(xem))}</h2>${hoan.s.length?'<button class="day" data-v="layLai">Lấy lại các cửa hàng để sau</button>':''}</div>`;
   if(gps&&!xong(mo)&&km(gps.l,diem(S[mo]))>.3){const o=DS.stores.filter(s=>!s.x&&!xong(s.id)&&km(gps.l,diem(s))<.15).sort((a,b)=>km(gps.l,diem(a))-km(gps.l,diem(b)))[0];
     if(o)h+=`<div class="tin"><b>Bạn đang ở ngay ${esc(o.t)}</b>, chỗ này chưa có ảnh.<br><button data-v="mo" data-id="${o.id}">Chụp chỗ này</button></div>`}
-  if(!ve&&keHoach&&r.nen){const c=keHoach.ds.reduce((a,x)=>a+x.s.length,0);
+  if(!ve&&keHoach&&!keHoach.plans&&r.nen){const c=keHoach.ds.reduce((a,x)=>a+x.s.length,0);
     h+=`<div class="tin" id="mucTieu"><b>${keHoach.quanh?`Quanh bạn còn ${c} cửa hàng, gồm phần của người khác`:`Còn ${c} cửa hàng ${xem==="Huy"?"trong vòng này":"của ngày này"}`}</b><br>${keHoach.km<10?keHoach.km.toFixed(1).replace('.',','):Math.round(keHoach.km)} km, chụp xong khoảng ${gio(keHoach.ph)}${keHoach.g?', có dùng gợi ý từ Google Maps':' (app ước tính)'}</div>`}
-  if(!ve&&toi==='Huy'&&xem===toi&&keHoach&&r.nen&&keHoach.ds.length&&DS.ve[toi]?.l){
+  if(!ve&&toi==='Huy'&&xem===toi&&keHoach&&!keHoach.plans&&r.nen&&keHoach.ds.length&&DS.ve[toi]?.l){
     const cuoi=keHoach.ds[keHoach.ds.length-1],veNha=km(cuoi.l,DS.ve[toi].l);
     const ten=chupHo(S[r.nen])?'Chụp hộ Ken':'Của Huy';
     h+='<div class="mo" style="margin:6px 0 12px">'+ten+' · khoảng '+Math.round(keHoach.km+veNha)+' km tính cả '+fkm(veNha)+' về từ điểm cuối.</div>';
   }
   h+=theCuaHang(mo)+(xong(mo)?theKeTiep(r.nen):'');
   const k=[r.nen,...r.khac].filter(i=>i&&i!==mo&&!xong(i)&&!(xong(mo)&&i===r.nen)).slice(0,ve?9:4);
-  if(k.length)h+=`<h3>${ve?'Tiếp theo trên đường về':'Hoặc đi chỗ gần khác'}</h3><ul class="ds">${k.map((i,j)=>dong(i,ve?j+(xong(mo)?2:1):0)).join('')}</ul>`;
+  if(k.length)h+=`<h3>${ve?'Tiếp theo trên đường về':keHoach?.plans?'Các điểm kế tiếp':'Hoặc đi chỗ gần khác'}</h3><ul class="ds">${k.map((i,j)=>dong(i,ve?j+(xong(mo)?2:1):0)).join('')}</ul>`;
   if(!xong(mo)&&r.nen&&r.nen!==mo)h+='<button class="day" data-v="tiep">Tính lại từ chỗ đang đứng</button>';
   return h;
 }
